@@ -1,0 +1,153 @@
+import { Router, Request, Response } from 'express';
+import { query } from '../../db/database';
+import { authMiddleware, requireRole } from '../../middleware/auth.middleware';
+import { recordAuditLog } from '../../middleware/audit.middleware';
+
+const router = Router();
+
+// Get Organization Profile
+router.get('/', authMiddleware, (req: Request, res: Response) => {
+  const org = query.get<any>(`
+    SELECT * FROM organizations LIMIT 1
+  `);
+  const businessUnits = query.all<any>(`
+    SELECT bu.*, 
+      (SELECT COUNT(*) FROM market_units WHERE business_unit_id = bu.id) as totalMarketUnits,
+      (SELECT COUNT(*) FROM food_programs WHERE business_unit_id = bu.id) as totalFoodPrograms
+    FROM business_units bu
+    WHERE bu.organization_id = ?
+    ORDER BY bu.code ASC
+  `, [org?.id || '']);
+
+  const activePeriod = query.get<any>(`
+    SELECT * FROM accounting_periods 
+    WHERE organization_id = ? AND is_closed = 0 
+    ORDER BY start_date DESC LIMIT 1
+  `, [org?.id || '']);
+
+  res.json({
+    organization: org,
+    businessUnits,
+    activePeriod
+  });
+});
+
+// Update Organization Profile
+router.put('/', authMiddleware, requireRole('admin', 'direktur'), (req: Request, res: Response) => {
+  const { 
+    name, 
+    village_name, 
+    district_name, 
+    regency_name, 
+    province_name, 
+    legal_identity_number, 
+    address, 
+    phone, 
+    email,
+    logo_bumdes_url,
+    logo_desa_url,
+    theme_color,
+    theme_mode,
+    // Structural management officers
+    director_name,
+    director_title,
+    director_nik,
+    director_phone,
+    director_sk,
+    secretary_name,
+    secretary_title,
+    secretary_nik,
+    secretary_phone,
+    treasurer_name,
+    treasurer_title,
+    treasurer_nik,
+    treasurer_phone,
+    treasurer_reg_no,
+    advisor_name,
+    advisor_title,
+    supervisor_name,
+    supervisor_title,
+    leader_name
+  } = req.body;
+  const org = query.get<any>('SELECT id FROM organizations LIMIT 1');
+
+  if (!org) return res.status(404).json({ error: 'Organisasi belum dibuat' });
+
+  const finalDirector = director_name || leader_name;
+  const s = (val: any) => (val === undefined ? null : val);
+
+  query.run(`
+    UPDATE organizations
+    SET name = COALESCE(?, name),
+        village_name = COALESCE(?, village_name),
+        district_name = COALESCE(?, district_name),
+        regency_name = COALESCE(?, regency_name),
+        province_name = COALESCE(?, province_name),
+        legal_identity_number = COALESCE(?, legal_identity_number),
+        address = COALESCE(?, address),
+        phone = COALESCE(?, phone),
+        email = COALESCE(?, email),
+        logo_bumdes_url = COALESCE(?, logo_bumdes_url),
+        logo_desa_url = COALESCE(?, logo_desa_url),
+        theme_color = COALESCE(?, theme_color),
+        theme_mode = COALESCE(?, theme_mode),
+        director_name = COALESCE(?, director_name),
+        director_title = COALESCE(?, director_title),
+        director_nik = COALESCE(?, director_nik),
+        director_phone = COALESCE(?, director_phone),
+        director_sk = COALESCE(?, director_sk),
+        secretary_name = COALESCE(?, secretary_name),
+        secretary_title = COALESCE(?, secretary_title),
+        secretary_nik = COALESCE(?, secretary_nik),
+        secretary_phone = COALESCE(?, secretary_phone),
+        treasurer_name = COALESCE(?, treasurer_name),
+        treasurer_title = COALESCE(?, treasurer_title),
+        treasurer_nik = COALESCE(?, treasurer_nik),
+        treasurer_phone = COALESCE(?, treasurer_phone),
+        treasurer_reg_no = COALESCE(?, treasurer_reg_no),
+        advisor_name = COALESCE(?, advisor_name),
+        advisor_title = COALESCE(?, advisor_title),
+        supervisor_name = COALESCE(?, supervisor_name),
+        supervisor_title = COALESCE(?, supervisor_title),
+        leader_name = COALESCE(?, leader_name, ?),
+        updated_at = datetime('now')
+    WHERE id = ?
+  `, [
+    s(name), s(village_name), s(district_name), s(regency_name), s(province_name), 
+    s(legal_identity_number), s(address), s(phone), s(email),
+    s(logo_bumdes_url), s(logo_desa_url), s(theme_color), s(theme_mode),
+    s(finalDirector), s(director_title), s(director_nik), s(director_phone), s(director_sk),
+    s(secretary_name), s(secretary_title), s(secretary_nik), s(secretary_phone),
+    s(treasurer_name), s(treasurer_title), s(treasurer_nik), s(treasurer_phone), s(treasurer_reg_no),
+    s(advisor_name), s(advisor_title), s(supervisor_name), s(supervisor_title),
+    s(finalDirector), s(finalDirector),
+    org.id
+  ]);
+
+  recordAuditLog(req.user!.id, 'UPDATE_ORG', 'organizations', org.id, `Memperbarui profil BUMDesa, identitas legalitas, dan struktur pengurus resmi`);
+
+  res.json({ message: 'Profil, logo, dan struktur pengurus BUMDesa berhasil diperbarui' });
+});
+
+// Update Theme and Aesthetic Color Preference
+router.put('/theme', authMiddleware, (req: Request, res: Response) => {
+  const { theme_color, theme_mode } = req.body;
+  const org = query.get<any>('SELECT id FROM organizations LIMIT 1');
+  if (!org) return res.status(404).json({ error: 'Organisasi belum dibuat' });
+
+  query.run(`
+    UPDATE organizations
+    SET theme_color = COALESCE(?, theme_color),
+        theme_mode = COALESCE(?, theme_mode),
+        updated_at = datetime('now')
+    WHERE id = ?
+  `, [theme_color, theme_mode, org.id]);
+
+  res.json({ 
+    message: 'Pengaturan tema estetik berhasil disimpan',
+    theme_color,
+    theme_mode
+  });
+});
+
+export default router;
