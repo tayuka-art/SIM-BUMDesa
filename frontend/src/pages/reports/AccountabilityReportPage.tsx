@@ -1161,15 +1161,7 @@ export function AccountabilityReportPage() {
               </div>
 
               {/* Stempel Cap Digital */}
-              <div className="relative h-16 flex items-center justify-center">
-                <div className="w-20 h-20 rounded-full border-2 border-dashed border-emerald-700/60 print:border-slate-800 flex flex-col items-center justify-center text-[7px] font-extrabold text-emerald-800 print:text-black uppercase tracking-tighter select-none">
-                  <span>BUMDesa</span>
-                  <span className="border-t border-b border-emerald-600 print:border-black px-0.5 font-mono text-[6px]">
-                    TERVERIFIKASI
-                  </span>
-                  <span>SAH DIGITAL</span>
-                </div>
-              </div>
+              
 
               <div>
                 <p className="font-black text-slate-950 underline text-[11px]">
@@ -1186,15 +1178,7 @@ export function AccountabilityReportPage() {
                 <p className="font-black text-slate-900 text-[11px] uppercase mt-0.5">{officials?.treasurer?.title || data?.organization?.treasurer_title || 'Bendahara / Akuntan'}</p>
               </div>
 
-              <div className="relative h-16 flex items-center justify-center">
-                <div className="w-20 h-20 rounded-full border-2 border-dashed border-blue-700/60 print:border-slate-800 flex flex-col items-center justify-center text-[7px] font-extrabold text-blue-800 print:text-black uppercase tracking-tighter select-none">
-                  <span>KEUANGAN</span>
-                  <span className="border-t border-b border-blue-600 print:border-black px-0.5 font-mono text-[6px]">
-                    VALIDASI BUKU
-                  </span>
-                  <span>BENDAHARA</span>
-                </div>
-              </div>
+              
 
               <div>
                 <p className="font-black text-slate-950 underline text-[11px]">
@@ -1208,25 +1192,16 @@ export function AccountabilityReportPage() {
             <div className="flex flex-col justify-between h-44 p-2 bg-slate-50/50 rounded-xl border border-slate-200 print:border-none print:bg-transparent">
               <div>
                 <p className="text-[10px] text-slate-500 uppercase font-semibold">Mengetahui & Memeriksa,</p>
-                <p className="font-black text-slate-900 text-[11px] uppercase mt-0.5">{officials?.supervisor?.title || data?.organization?.supervisor_title || 'Ketua Badan Pengawas'}</p>
+                <p className="font-black text-slate-900 text-[11px] uppercase mt-0.5">{officials?.supervisor?.title || data?.organization?.supervisor_title || 'Pengawas'}</p>
               </div>
 
-              <div className="relative h-16 flex items-center justify-center">
-                <div className="w-20 h-20 rounded-full border-2 border-dashed border-purple-700/60 print:border-slate-800 flex flex-col items-center justify-center text-[7px] font-extrabold text-purple-800 print:text-black uppercase tracking-tighter select-none">
-                  <span>PENGAWAS</span>
-                  <span className="border-t border-b border-purple-600 print:border-black px-0.5 font-mono text-[6px]">
-                    AUDIT INTERNAL
-                  </span>
-                  <span>BPD DESA</span>
-                </div>
-              </div>
+              
 
               <div>
                 <p className="font-black text-slate-950 underline text-[11px]">
                   {officials?.supervisor?.name || data?.organization?.supervisor_name || 'Drs. H. Mulyono'}
                 </p>
-                <p className="text-[9px] text-slate-500 font-mono">{officials?.supervisor?.title || data?.organization?.supervisor_title || 'Ketua Pengawas BUMDesa'}</p>
-              </div>
+                </div>
             </div>
 
             {/* 4. Penasihat / Kepala Desa */}
@@ -1236,21 +1211,13 @@ export function AccountabilityReportPage() {
                 <p className="font-black text-slate-900 text-[11px] uppercase mt-0.5">{officials?.advisor?.title || data?.organization?.advisor_title || 'Penasihat / Kepala Desa'}</p>
               </div>
 
-              <div className="relative h-16 flex items-center justify-center">
-                <div className="w-20 h-20 rounded-full border-2 border-dashed border-red-700/60 print:border-slate-800 flex flex-col items-center justify-center text-[7px] font-extrabold text-red-800 print:text-black uppercase tracking-tighter select-none">
-                  <span>PEMERINTAH</span>
-                  <span className="border-t border-b border-red-600 print:border-black px-0.5 font-mono text-[6px]">
-                    KEPALA DESA
-                  </span>
-                  <span>{data?.organization?.village_name?.toUpperCase() || 'SUKAMAJU'}</span>
-                </div>
-              </div>
+              
 
               <div>
                 <p className="font-black text-slate-950 underline text-[11px]">
                   {officials?.advisor?.name || data?.organization?.advisor_name || 'H. Ahmad Supriyanto, S.Sos.'}
                 </p>
-                <p className="text-[9px] text-slate-500 font-mono">{officials?.advisor?.title || `Kepala Desa ${data?.organization?.village_name || 'Sukamaju'}`}</p>
+                
               </div>
             </div>
           </div>
