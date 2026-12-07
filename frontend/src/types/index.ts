@@ -417,3 +417,66 @@ export interface LegalDocument {
   orgLogoBumdes?: string;
   orgLogoDesa?: string;
 }
+
+export interface FixedAsset {
+  id: string;
+  organization_id?: string;
+  business_unit_id: string;
+  businessUnitCode?: string;
+  businessUnitName?: string;
+  asset_code: string;
+  name: string;
+  category: 'tanah' | 'gedung_pasar' | 'kandang' | 'kolam' | 'mesin_alat' | 'kendaraan' | 'peralatan_kantor' | 'lainnya' | string;
+  acquisition_date: string;
+  acquisition_cost: number;
+  useful_life_months: number;
+  salvage_value?: number;
+  accumulated_depreciation: number;
+  current_value: number;
+  depreciation_method?: 'garis_lurus' | 'tanpa_penyusutan' | string;
+  acquisition_source?: string;
+  asset_account_id?: string | null;
+  assetAccountCode?: string | null;
+  assetAccountName?: string | null;
+  accumulated_account_id?: string | null;
+  accumulatedAccountCode?: string | null;
+  accumulatedAccountName?: string | null;
+  expense_account_id?: string | null;
+  expenseAccountCode?: string | null;
+  expenseAccountName?: string | null;
+  funding_account_id?: string | null;
+  fundingAccountCode?: string | null;
+  fundingAccountName?: string | null;
+  acquisition_journal_id?: string | null;
+  acquisitionJournalNumber?: string | null;
+  acquisitionJournalStatus?: string | null;
+  last_depreciated_period?: string | null;
+  depreciatedPeriodsCount?: number;
+  monthlyDepreciation?: number;
+  depreciableRemaining?: number;
+  isFullyDepreciated?: boolean;
+  location?: string | null;
+  condition?: 'baik' | 'rusak_ringan' | 'rusak_berat' | string;
+  status?: 'aktif' | 'dihapuskan' | 'terjual' | string;
+  notes?: string | null;
+  created_at?: string;
+  updated_at?: string;
+}
+
+export interface AssetDepreciation {
+  id: string;
+  asset_id: string;
+  period_ym: string;
+  depreciation_date: string;
+  amount: number;
+  accumulated_after: number;
+  book_value_after: number;
+  journal_entry_id?: string | null;
+  journalNumber?: string | null;
+  journalStatus?: string | null;
+  reversal_journal_id?: string | null;
+  reversalJournalNumber?: string | null;
+  status: 'posted' | 'reversed' | string;
+  notes?: string | null;
+  created_at?: string;
+}
