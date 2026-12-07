@@ -17,6 +17,7 @@ import auditRoutes from './modules/audit/audit.routes';
 import syncRoutes from './modules/sync/sync.routes';
 import lettersRoutes from './modules/letters/letters.routes';
 import backupRoutes from './modules/backup/backup.routes';
+import assetsRoutes from './modules/assets/assets.routes';
 
 dotenv.config();
 
@@ -61,6 +62,7 @@ app.use('/api/audit', auditRoutes);
 app.use('/api/sync', syncRoutes);
 app.use('/api/letters', lettersRoutes);
 app.use('/api/backup', backupRoutes);
+app.use('/api/assets', assetsRoutes);
 
 // Static frontend serving (Production & Hybrid mode)
 const frontendDist = path.resolve(__dirname, '../../frontend/dist');
