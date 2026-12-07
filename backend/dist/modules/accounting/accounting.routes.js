@@ -19,7 +19,7 @@ router.get('/stats', auth_middleware_1.authMiddleware, (req, res) => {
     FROM journal_lines jl
     JOIN journal_entries je ON je.id = jl.journal_entry_id
     JOIN chart_of_accounts coa ON coa.id = jl.account_id
-    WHERE je.status = 'posted'
+    WHERE je.status IN ('posted', 'reversed')
     GROUP BY coa.account_type, coa.normal_balance
   `);
     let totalAset = 0;
@@ -32,7 +32,7 @@ router.get('/stats', auth_middleware_1.authMiddleware, (req, res) => {
         const credit = Number(row.totalCredit || 0);
         const net = row.normalBalance === 'debit' ? (debit - credit) : (credit - debit);
         if (row.accountType === 'aset')
-            totalAset += net;
+            totalAset += (debit - credit);
         else if (row.accountType === 'kewajiban')
             totalKewajiban += net;
         else if (row.accountType === 'ekuitas')
@@ -45,7 +45,7 @@ router.get('/stats', auth_middleware_1.authMiddleware, (req, res) => {
     const labaBersih = totalPendapatan - totalBeban;
     // Ekuitas akhir = Ekuitas awal + Laba Bersih
     const totalEkuitasFinal = totalEkuitas + labaBersih;
-    const totalJournals = database_1.query.get("SELECT COUNT(*) as c FROM journal_entries WHERE status = 'posted'")?.c || 0;
+    const totalJournals = database_1.query.get("SELECT COUNT(*) as c FROM journal_entries WHERE status IN ('posted', 'reversed')")?.c || 0;
     res.json({
         totalAset,
         totalKewajiban,
@@ -62,8 +62,8 @@ router.get('/coa', auth_middleware_1.authMiddleware, (req, res) => {
     const { unit_id, include_inactive } = req.query;
     let sql = `
     SELECT coa.*, bu.name as businessUnitName,
-      (SELECT SUM(debit) FROM journal_lines jl JOIN journal_entries je ON je.id = jl.journal_entry_id WHERE jl.account_id = coa.id AND je.status = 'posted') as totalDebit,
-      (SELECT SUM(credit) FROM journal_lines jl JOIN journal_entries je ON je.id = jl.journal_entry_id WHERE jl.account_id = coa.id AND je.status = 'posted') as totalCredit
+      (SELECT SUM(debit) FROM journal_lines jl JOIN journal_entries je ON je.id = jl.journal_entry_id WHERE jl.account_id = coa.id AND je.status IN ('posted', 'reversed')) as totalDebit,
+      (SELECT SUM(credit) FROM journal_lines jl JOIN journal_entries je ON je.id = jl.journal_entry_id WHERE jl.account_id = coa.id AND je.status IN ('posted', 'reversed')) as totalCredit
     FROM chart_of_accounts coa
     LEFT JOIN business_units bu ON bu.id = coa.business_unit_id
     WHERE 1=1
@@ -165,7 +165,7 @@ router.delete('/coa/:id', auth_middleware_1.authMiddleware, (0, auth_middleware_
     (0, audit_middleware_1.recordAuditLog)(req.user.id, 'DELETE_COA', 'chart_of_accounts', id, `Menghapus akun COA ${existing.account_code} - ${existing.account_name}`);
     res.json({ message: `Akun ${existing.account_code} berhasil dihapus` });
 });
-// 3. Journal Entries List
+// 3. Journal Entries List (Return all matching entries; frontend paginates 50 per page)
 router.get('/journals', auth_middleware_1.authMiddleware, (req, res) => {
     const { status, unit_id, start_date, end_date } = req.query;
     let sql = `
@@ -193,17 +193,28 @@ router.get('/journals', auth_middleware_1.authMiddleware, (req, res) => {
         sql += ' AND je.journal_date <= ?';
         params.push(end_date);
     }
-    sql += ' ORDER BY je.journal_date DESC, je.created_at DESC LIMIT 100';
+    sql += ' ORDER BY je.journal_date DESC, je.created_at DESC';
     const entries = database_1.query.all(sql, params);
-    // Attach lines for each entry
+    if (entries.length === 0) {
+        return res.json({ entries: [], total: 0 });
+    }
+    // Bulk-fetch all lines in one query for performance across hundreds/thousands of entries
+    const allLines = database_1.query.all(`
+    SELECT jl.*, coa.account_code as accountCode, coa.account_name as accountName, coa.account_type as accountType
+    FROM journal_lines jl
+    JOIN chart_of_accounts coa ON coa.id = jl.account_id
+    ORDER BY jl.debit DESC
+  `);
+    const linesByEntry = new Map();
+    for (const l of allLines) {
+        const arr = linesByEntry.get(l.journal_entry_id);
+        if (arr)
+            arr.push(l);
+        else
+            linesByEntry.set(l.journal_entry_id, [l]);
+    }
     const fullEntries = entries.map(e => {
-        const lines = database_1.query.all(`
-      SELECT jl.*, coa.account_code as accountCode, coa.account_name as accountName, coa.account_type as accountType
-      FROM journal_lines jl
-      JOIN chart_of_accounts coa ON coa.id = jl.account_id
-      WHERE jl.journal_entry_id = ?
-      ORDER BY jl.debit DESC
-    `, [e.id]);
+        const lines = linesByEntry.get(e.id) || [];
         const totalDebit = lines.reduce((acc, l) => acc + Number(l.debit || 0), 0);
         const totalCredit = lines.reduce((acc, l) => acc + Number(l.credit || 0), 0);
         return {
@@ -214,7 +225,7 @@ router.get('/journals', auth_middleware_1.authMiddleware, (req, res) => {
             lines
         };
     });
-    res.json({ entries: fullEntries });
+    res.json({ entries: fullEntries, total: fullEntries.length });
 });
 // 4. Create New Journal Entry (With strict double-entry balance check and idempotency)
 router.post('/journals', auth_middleware_1.authMiddleware, (0, auth_middleware_1.requireRole)('admin', 'bendahara', 'direktur'), (req, res) => {
@@ -357,7 +368,7 @@ router.get('/general-ledger', auth_middleware_1.authMiddleware, (req, res) => {
         SELECT SUM(jl.debit) as prevDebit, SUM(jl.credit) as prevCredit
         FROM journal_lines jl
         JOIN journal_entries je ON je.id = jl.journal_entry_id
-        WHERE jl.account_id = ? AND je.status = 'posted' AND je.journal_date < ?
+        WHERE jl.account_id = ? AND je.status IN ('posted', 'reversed') AND je.journal_date < ?
       `;
             const prevParams = [acc.id, start_date];
             if (unit_id) {
@@ -376,10 +387,10 @@ router.get('/general-ledger', auth_middleware_1.authMiddleware, (req, res) => {
         }
         // 2. Query period lines
         let linesSql = `
-      SELECT jl.*, je.journal_number as journalNumber, je.journal_date as journalDate, je.description as journalDescription
+      SELECT jl.*, je.journal_number as journalNumber, je.journal_date as journalDate, je.description as journalDescription, je.status as journalStatus, je.source_type as sourceType
       FROM journal_lines jl
       JOIN journal_entries je ON je.id = jl.journal_entry_id
-      WHERE jl.account_id = ? AND je.status = 'posted'
+      WHERE jl.account_id = ? AND je.status IN ('posted', 'reversed')
     `;
         const params = [acc.id];
         if (start_date) {
@@ -452,7 +463,7 @@ router.get('/trial-balance', auth_middleware_1.authMiddleware, (req, res) => {
       SELECT SUM(jl.debit) as cumDebit, SUM(jl.credit) as cumCredit
       FROM journal_lines jl
       JOIN journal_entries je ON je.id = jl.journal_entry_id
-      WHERE jl.account_id = ? AND je.status = 'posted'
+      WHERE jl.account_id = ? AND je.status IN ('posted', 'reversed')
     `;
         const cumParams = [a.id];
         if (end_date) {
@@ -474,7 +485,7 @@ router.get('/trial-balance', auth_middleware_1.authMiddleware, (req, res) => {
         SELECT SUM(jl.debit) as perDebit, SUM(jl.credit) as perCredit
         FROM journal_lines jl
         JOIN journal_entries je ON je.id = jl.journal_entry_id
-        WHERE jl.account_id = ? AND je.status = 'posted' AND je.journal_date >= ?
+        WHERE jl.account_id = ? AND je.status IN ('posted', 'reversed') AND je.journal_date >= ?
       `;
             const perParams = [a.id, start_date];
             if (end_date) {
@@ -636,19 +647,19 @@ router.get('/cash-bank', auth_middleware_1.authMiddleware, (req, res) => {
         SELECT COALESCE(SUM(jl.debit - jl.credit), 0)
         FROM journal_lines jl
         JOIN journal_entries je ON je.id = jl.journal_entry_id
-        WHERE jl.account_id = ca.account_id AND je.status = 'posted'
+        WHERE jl.account_id = ca.account_id AND je.status IN ('posted', 'reversed')
       ) as journal_balance,
       (
         SELECT COUNT(jl.id)
         FROM journal_lines jl
         JOIN journal_entries je ON je.id = jl.journal_entry_id
-        WHERE jl.account_id = ca.account_id AND je.status = 'posted'
+        WHERE jl.account_id = ca.account_id AND je.status IN ('posted', 'reversed')
       ) as transaction_count,
       (
         SELECT MAX(je.journal_date)
         FROM journal_lines jl
         JOIN journal_entries je ON je.id = jl.journal_entry_id
-        WHERE jl.account_id = ca.account_id AND je.status = 'posted'
+        WHERE jl.account_id = ca.account_id AND je.status IN ('posted', 'reversed')
       ) as last_transaction_date
     FROM cash_accounts ca
     JOIN chart_of_accounts coa ON coa.id = ca.account_id
@@ -688,10 +699,10 @@ router.get('/cash-bank/:id/mutations', auth_middleware_1.authMiddleware, (req, r
         return res.status(404).json({ message: 'Akun kas/bank tidak ditemukan' });
     }
     const lines = database_1.query.all(`
-    SELECT jl.*, je.journal_number as journalNumber, je.journal_date as journalDate, je.description as journalDescription
+    SELECT jl.*, je.journal_number as journalNumber, je.journal_date as journalDate, je.description as journalDescription, je.status as journalStatus, je.source_type as sourceType
     FROM journal_lines jl
     JOIN journal_entries je ON je.id = jl.journal_entry_id
-    WHERE jl.account_id = ? AND je.status = 'posted'
+    WHERE jl.account_id = ? AND je.status IN ('posted', 'reversed')
     ORDER BY je.journal_date ASC, je.created_at ASC
   `, [ca.account_id]);
     let runningBalance = 0;
