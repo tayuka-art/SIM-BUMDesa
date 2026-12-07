@@ -99,14 +99,18 @@ export function CashFlowPage() {
                 <span className="font-mono text-[10px] text-slate-500">Catatan</span>
               </div>
               <div className="space-y-1 pl-3">
-                <div className="flex justify-between text-slate-500 italic">
-                  <span>Pengadaan Aset Tetap, Sarana Bangunan & Kandang Baru</span>
-                  <span className="font-mono">Rp 0</span>
+                <div className={`flex justify-between ${data?.investasi?.pengadaanAset > 0 ? 'text-rose-950' : 'text-slate-500 italic'}`}>
+                  <span>Pengadaan Aset Tetap, Sarana Bangunan &amp; Peralatan</span>
+                  <span className="font-mono font-medium">
+                    {data?.investasi?.pengadaanAset > 0
+                      ? `(${formatRupiah(data?.investasi?.pengadaanAset)})`
+                      : 'Rp 0'}
+                  </span>
                 </div>
               </div>
               <div className="pt-1.5 border-t border-slate-400 flex justify-between font-bold text-slate-900 pl-3">
                 <span>Arus Kas Bersih yang Digunakan untuk Aktivitas Investasi</span>
-                <span className="font-mono text-slate-950">Rp 0</span>
+                <span className="font-mono text-slate-950">{formatRupiah(data?.investasi?.netKasInvestasi || 0)}</span>
               </div>
             </div>
 
