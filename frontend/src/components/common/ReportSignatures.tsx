@@ -93,15 +93,7 @@ export function ReportSignatures({
           {/* Area Stempel & Tanda Tangan */}
           <div className="relative h-20 flex items-center justify-center">
             {/* Stempel Cap Digital BUMDesa */}
-            <div className="absolute inset-0 flex items-center justify-center pointer-events-none opacity-85 print:opacity-100">
-              <div className="w-24 h-24 rounded-full border-2 border-dashed border-emerald-700/60 print:border-slate-800 flex flex-col items-center justify-center text-[8px] font-extrabold text-emerald-800 print:text-black uppercase tracking-tighter transform -rotate-12 select-none">
-                <span className="text-[7px]">BUMDesa</span>
-                <span className="border-t border-b border-emerald-600 print:border-black px-1 my-0.5 font-mono text-[6.5px]">
-                  TERVERIFIKASI
-                </span>
-                <span className="text-[6.5px] leading-tight">SAH ELEKTRONIK</span>
-              </div>
-            </div>
+           
 
             <div className="w-40 border-b border-slate-400 print:border-black mt-auto"></div>
           </div>
@@ -126,15 +118,7 @@ export function ReportSignatures({
           {/* Area Paraf & Tanda Tangan */}
           <div className="relative h-20 flex items-center justify-center">
             {/* Stempel Cap Digital Bendahara */}
-            <div className="absolute inset-0 flex items-center justify-center pointer-events-none opacity-85 print:opacity-100">
-              <div className="w-24 h-24 rounded-full border-2 border-dashed border-blue-700/60 print:border-slate-800 flex flex-col items-center justify-center text-[8px] font-extrabold text-blue-800 print:text-black uppercase tracking-tighter transform rotate-6 select-none">
-                <span className="text-[7px]">KEUANGAN</span>
-                <span className="border-t border-b border-blue-600 print:border-black px-1 my-0.5 font-mono text-[6.5px]">
-                  VALIDASI BUKU
-                </span>
-                <span className="text-[6.5px] leading-tight">BENDAHARA SAH</span>
-              </div>
-            </div>
+            
 
             <div className="w-40 border-b border-slate-400 print:border-black mt-auto"></div>
           </div>
