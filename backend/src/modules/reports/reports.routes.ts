@@ -3,28 +3,50 @@ import { v4 as uuidv4 } from 'uuid';
 import { query } from '../../db/database';
 import { authMiddleware, requireRole } from '../../middleware/auth.middleware';
 import { recordAuditLog } from '../../middleware/audit.middleware';
+import { getLiveCalkData } from '../calk/calk.routes';
 
 const router = Router();
 
-// Helper to compute account balances for reports
-function getAccountBalances(unitId?: string) {
+// Helper to compute account balances for reports with date and unit filtering
+function getAccountBalances(unitId?: string, startDate?: string, endDate?: string) {
   let sql = `
     SELECT coa.id, coa.account_code as code, coa.account_name as name, 
            coa.account_type as type, coa.normal_balance as normalBalance,
            coa.business_unit_id as businessUnitId, bu.code as unitCode, bu.name as unitName,
-           SUM(jl.debit) as debit,
-           SUM(jl.credit) as credit
+           COALESCE(SUM(CASE WHEN je.id IS NOT NULL THEN jl.debit ELSE 0 END), 0) as debit,
+           COALESCE(SUM(CASE WHEN je.id IS NOT NULL THEN jl.credit ELSE 0 END), 0) as credit
     FROM chart_of_accounts coa
     LEFT JOIN business_units bu ON bu.id = coa.business_unit_id
     LEFT JOIN journal_lines jl ON jl.account_id = coa.id
-    LEFT JOIN journal_entries je ON je.id = jl.journal_entry_id AND je.status = 'posted'
-    WHERE coa.is_active = 1
+    LEFT JOIN journal_entries je ON je.id = jl.journal_entry_id AND je.status IN ('posted', 'reversed')
   `;
+
+  if (endDate && startDate) {
+    sql = sql.replace(
+      "je.status IN ('posted', 'reversed')",
+      `je.status IN ('posted', 'reversed') AND je.journal_date <= '${endDate}' AND (coa.account_type IN ('aset', 'kewajiban', 'ekuitas') OR je.journal_date >= '${startDate}')`
+    );
+  } else if (endDate) {
+    sql = sql.replace(
+      "je.status IN ('posted', 'reversed')",
+      `je.status IN ('posted', 'reversed') AND je.journal_date <= '${endDate}'`
+    );
+  } else if (startDate) {
+    sql = sql.replace(
+      "je.status IN ('posted', 'reversed')",
+      `je.status IN ('posted', 'reversed') AND (coa.account_type IN ('aset', 'kewajiban', 'ekuitas') OR je.journal_date >= '${startDate}')`
+    );
+  }
+
+  const whereConditions: string[] = ['coa.is_active = 1'];
   const params: any[] = [];
-  if (unitId) {
-    sql += ' AND (coa.business_unit_id = ? OR coa.business_unit_id IS NULL)';
+
+  if (unitId && unitId !== 'semua') {
+    whereConditions.push('(coa.business_unit_id = ? OR coa.business_unit_id IS NULL)');
     params.push(unitId);
   }
+
+  sql += ' WHERE ' + whereConditions.join(' AND ');
   sql += ' GROUP BY coa.id ORDER BY coa.account_code ASC';
 
   const rows = query.all<any>(sql, params);
@@ -32,7 +54,8 @@ function getAccountBalances(unitId?: string) {
   return rows.map(r => {
     const d = Number(r.debit || 0);
     const c = Number(r.credit || 0);
-    const balance = r.normalBalance === 'debit' ? (d - c) : (c - d);
+    // Contra-asset (e.g. Akumulasi Penyusutan) has normal_balance 'credit', so d - c yields negative to reduce net asset value
+    const balance = (r.type === 'aset' || r.type === 'beban') ? (d - c) : (c - d);
     return {
       ...r,
       balance
@@ -42,8 +65,8 @@ function getAccountBalances(unitId?: string) {
 
 // 1. Balance Sheet (Laporan Posisi Keuangan / Neraca)
 router.get('/balance-sheet', authMiddleware, (req: Request, res: Response) => {
-  const { unit_id } = req.query;
-  const accounts = getAccountBalances(unit_id as string);
+  const { unit_id, start_date, end_date } = req.query;
+  const accounts = getAccountBalances(unit_id as string, start_date as string, end_date as string);
 
   // Group accounts
   const asetLancar = accounts.filter(a => a.type === 'aset' && (a.code.startsWith('1.1') || a.code.startsWith('1-1')));
@@ -96,8 +119,8 @@ router.get('/balance-sheet', authMiddleware, (req: Request, res: Response) => {
 
 // 2. Profit & Loss (Laporan Laba Rugi Komprehensif)
 router.get('/profit-loss', authMiddleware, (req: Request, res: Response) => {
-  const { unit_id } = req.query;
-  const accounts = getAccountBalances(unit_id as string);
+  const { unit_id, start_date, end_date } = req.query;
+  const accounts = getAccountBalances(unit_id as string, start_date as string, end_date as string);
 
   const pendapatanPasar = accounts.filter(a => a.type === 'pendapatan' && (a.code.startsWith('4.1') || a.code.startsWith('4-1')));
   const pendapatanPangan = accounts.filter(a => a.type === 'pendapatan' && (a.code.startsWith('4.2') || a.code.startsWith('4-2')));
@@ -142,24 +165,55 @@ router.get('/profit-loss', authMiddleware, (req: Request, res: Response) => {
 
 // 3. Cash Flow (Laporan Arus Kas)
 router.get('/cash-flow', authMiddleware, (req: Request, res: Response) => {
-  // Arus kas operasional: Penerimaan sewa/retribusi pasar + Penjualan pangan - Beban operasional
-  const accounts = getAccountBalances();
+  const { start_date, end_date } = req.query;
+  const accounts = getAccountBalances(undefined, start_date as string, end_date as string);
 
   const totalPenerimaanPasar = accounts.filter(a => a.code.startsWith('4.1') || a.code.startsWith('4-1')).reduce((acc, a) => acc + a.balance, 0);
   const totalPenerimaanPangan = accounts.filter(a => a.code.startsWith('4.2') || a.code.startsWith('4-2')).reduce((acc, a) => acc + a.balance, 0);
   const totalPengeluaranOperasional = accounts.filter(a => a.type === 'beban' && !a.code.startsWith('5.4') && !a.code.includes('3200')).reduce((acc, a) => acc + a.balance, 0);
 
+  // Investing Cash Flow: cash outflows for Fixed Asset acquisition (debit 1.2.01/1.3, credit 1.1.01 Kas/Bank)
+  let investSql = `
+    SELECT COALESCE(SUM(jl_kas.credit - jl_kas.debit), 0) as cashSpentOnAssets
+    FROM journal_entries je
+    JOIN journal_lines jl_kas ON jl_kas.journal_entry_id = je.id
+    JOIN chart_of_accounts coa_kas ON coa_kas.id = jl_kas.account_id
+    WHERE je.status IN ('posted', 'reversed')
+      AND (coa_kas.account_code LIKE '1.1.01%' OR LOWER(coa_kas.account_name) LIKE '%kas%' OR LOWER(coa_kas.account_name) LIKE '%bank%')
+      AND EXISTS (
+        SELECT 1 FROM journal_lines jl_ast
+        JOIN chart_of_accounts coa_ast ON coa_ast.id = jl_ast.account_id
+        WHERE jl_ast.journal_entry_id = je.id
+          AND jl_ast.debit > 0
+          AND (coa_ast.account_code LIKE '1.2.01%' OR coa_ast.account_code LIKE '1.3%')
+      )
+  `;
+  const investParams: any[] = [];
+  if (start_date) {
+    investSql += ' AND je.journal_date >= ?';
+    investParams.push(start_date);
+  }
+  if (end_date) {
+    investSql += ' AND je.journal_date <= ?';
+    investParams.push(end_date);
+  }
+  const pengadaanAset = Math.max(0, Number(query.get<any>(investSql, investParams)?.cashSpentOnAssets || 0));
+  const netKasInvestasi = -pengadaanAset;
+
   const arusKasOperasi = (totalPenerimaanPasar + totalPenerimaanPangan) - totalPengeluaranOperasional;
 
-  // Arus kas investasi: Pengadaan aset kandang/gedung pasar
-  const arusKasInvestasi = 0; // - Rp 0 periode berjalan
+  // Kas & Setara Kas accounts directly from Jurnal Umum
+  const kasAccounts = accounts.filter(a => a.type === 'aset' && (a.code.startsWith('1.1.01') || a.name.toLowerCase().includes('kas') || a.name.toLowerCase().includes('bank')));
+  const saldoAkhirKas = kasAccounts.reduce((acc, a) => acc + a.balance, 0);
 
-  // Arus kas pendanaan: Penyertaan modal APBDES
-  const arusKasPendanaan = 0; // modal awal sudah dicatat di saldo awal
+  let saldoAwalKas = 0;
+  if (start_date) {
+    const priorAccounts = getAccountBalances(undefined, undefined, start_date as string);
+    const priorKas = priorAccounts.filter(a => a.type === 'aset' && (a.code.startsWith('1.1.01') || a.name.toLowerCase().includes('kas') || a.name.toLowerCase().includes('bank')));
+    saldoAwalKas = priorKas.reduce((acc, a) => acc + a.balance, 0);
+  }
 
-  const saldoAwalKas = 250000000;
-  const kenaikanKas = arusKasOperasi + arusKasInvestasi + arusKasPendanaan;
-  const saldoAkhirKas = saldoAwalKas + kenaikanKas;
+  const kenaikanKas = saldoAkhirKas - saldoAwalKas;
   const org = query.get<any>('SELECT * FROM organizations LIMIT 1');
 
   res.json({
@@ -171,16 +225,21 @@ router.get('/cash-flow', authMiddleware, (req: Request, res: Response) => {
       netKasOperasi: arusKasOperasi
     },
     investasi: {
-      pengadaanAset: 0,
-      netKasInvestasi: arusKasInvestasi
+      pengadaanAset,
+      netKasInvestasi
     },
     pendanaan: {
       penyertaanModalDesa: 0,
-      netKasPendanaan: arusKasPendanaan
+      netKasPendanaan: 0
     },
     saldoAwalKas,
     kenaikanKas,
-    saldoAkhirKas
+    saldoAkhirKas,
+    rincianKasBank: kasAccounts.map(k => ({
+      code: k.code,
+      name: k.name,
+      balance: k.balance
+    }))
   });
 });
 
@@ -391,10 +450,11 @@ router.get('/accountability', authMiddleware, (req: Request, res: Response) => {
   const ekuitasModal = accounts.filter(a => a.type === 'ekuitas').reduce((acc, a) => acc + a.balance, 0);
   const totalEkuitas = ekuitasModal + labaBersih;
 
-  // Kas flow
+  // Kas flow from live journal balances
+  const kasAccounts = accounts.filter(a => a.type === 'aset' && (a.code.startsWith('1.1.01') || a.name.toLowerCase().includes('kas') || a.name.toLowerCase().includes('bank')));
+  const saldoAkhirKas = kasAccounts.reduce((acc, a) => acc + a.balance, 0);
   const arusKasOperasi = (pendapatanPasar + pendapatanPangan) - totalBeban;
-  const saldoAwalKas = 250000000;
-  const saldoAkhirKas = saldoAwalKas + arusKasOperasi;
+  const saldoAwalKas = 0;
 
   // Alokasi Sisa Hasil Usaha / Laba Bersih sesuai AD/ART & PP 11/2021
   const profitAllocation = {
@@ -459,15 +519,9 @@ router.get('/accountability', authMiddleware, (req: Request, res: Response) => {
   const crops = query.all<any>('SELECT * FROM crop_cycles') || [];
   const salesStats = query.get<any>('SELECT COUNT(*) as count, COALESCE(SUM(total_amount), 0) as totalSales FROM production_sales') || { count: 0, totalSales: 0 };
 
-  // Integrated CALK (Catatan atas Laporan Keuangan)
-  const calkNotes = query.all<any>('SELECT * FROM calk_notes ORDER BY order_index ASC');
-  const fullCalkNotes = calkNotes.map(n => {
-    const values = query.all<any>('SELECT * FROM calk_note_values WHERE note_id = ? ORDER BY id ASC', [n.id]);
-    return {
-      ...n,
-      values
-    };
-  });
+  // Integrated CALK (Catatan atas Laporan Keuangan) from live journal balances
+  const liveCalk = getLiveCalkData();
+  const fullCalkNotes = liveCalk.notes;
 
   // Editable Sections of LPJ
   const lpjSectionsData = getOrSeedLpjSections();
