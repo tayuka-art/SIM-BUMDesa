@@ -635,7 +635,19 @@ export function GeneralLedgerPage() {
                               {formatTanggal(l.journalDate)}
                             </td>
                             <td className="py-2 px-3 font-mono font-semibold text-slate-900 whitespace-nowrap">
-                              {l.journalNumber}
+                              <div className="flex items-center gap-1.5">
+                                <span>{l.journalNumber}</span>
+                                {l.journalStatus === 'reversed' && (
+                                  <span className="px-1.5 py-0.5 rounded bg-amber-50 text-amber-700 border border-amber-200 font-sans text-[9px] font-bold">
+                                    DIBALIK
+                                  </span>
+                                )}
+                                {l.sourceType === 'reversal' && (
+                                  <span className="px-1.5 py-0.5 rounded bg-purple-50 text-purple-700 border border-purple-200 font-sans text-[9px] font-bold">
+                                    PEMBALIK
+                                  </span>
+                                )}
+                              </div>
                             </td>
                             <td className="py-2 px-3 text-slate-800 leading-relaxed">
                               {l.description || l.journalDescription}
