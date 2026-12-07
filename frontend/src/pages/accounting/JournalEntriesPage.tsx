@@ -553,7 +553,11 @@ export function JournalEntriesPage() {
 
       {/* Journals List (Ringkas & Expandable saat di-klik) */}
       <div className="space-y-3">
-        {paginatedJournals.length === 0 ? (
+        {loading ? (
+          <div className="bg-white rounded-2xl border border-slate-200 p-8 text-center shadow-xs text-xs text-slate-500">
+            Memuat seluruh data jurnal umum...
+          </div>
+        ) : paginatedJournals.length === 0 ? (
           <div className="bg-white rounded-2xl border border-slate-200 p-8 text-center shadow-xs">
             <BookOpen className="w-10 h-10 text-slate-300 mx-auto mb-2" />
             <h4 className="font-bold text-slate-700 text-sm">Tidak ada transaksi jurnal ditemukan</h4>
