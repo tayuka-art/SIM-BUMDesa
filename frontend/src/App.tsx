@@ -31,6 +31,7 @@ import { TrialBalancePage } from './pages/accounting/TrialBalancePage';
 import { ChartOfAccountsPage } from './pages/accounting/ChartOfAccountsPage';
 import { CashBankPage } from './pages/accounting/CashBankPage';
 import { BusinessUnitsPage } from './pages/accounting/BusinessUnitsPage';
+import { FixedAssetsPage } from './pages/accounting/FixedAssetsPage';
 
 // Reports & CALK
 import { AccountabilityReportPage } from './pages/reports/AccountabilityReportPage';
@@ -81,6 +82,7 @@ export function App() {
                 <Route path="accounting/coa" element={<ChartOfAccountsPage />} />
                 <Route path="accounting/cash-bank" element={<CashBankPage />} />
                 <Route path="accounting/business-units" element={<BusinessUnitsPage />} />
+                <Route path="accounting/assets" element={<FixedAssetsPage />} />
 
                 {/* Laporan Pertanggungjawaban (LPJ) & CALK */}
                 <Route path="reports/accountability" element={<AccountabilityReportPage />} />
