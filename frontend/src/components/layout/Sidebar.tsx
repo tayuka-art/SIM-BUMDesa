@@ -23,7 +23,8 @@ import {
   FileCheck,
   Award,
   Database,
-  Building2
+  Building2,
+  Package
 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 
@@ -65,6 +66,7 @@ export function Sidebar({ onClose }: { onClose?: () => void }) {
         { to: '/accounting/ledger', label: 'Buku Besar (General Ledger)', icon: FileText },
         { to: '/accounting/trial-balance', label: 'Neraca Saldo', icon: Scale },
         { to: '/accounting/cash-bank', label: 'Kas Register & Bank', icon: Wallet },
+        { to: '/accounting/assets', label: 'Aset Tetap & Penyusutan', icon: Package },
         { to: '/accounting/coa', label: 'Bagan Akun (COA)', icon: Layers },
         { to: '/accounting/business-units', label: 'Unit Usaha BUMDesa', icon: Building2 }
       ]
