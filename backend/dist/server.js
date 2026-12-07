@@ -21,6 +21,7 @@ const audit_routes_1 = __importDefault(require("./modules/audit/audit.routes"));
 const sync_routes_1 = __importDefault(require("./modules/sync/sync.routes"));
 const letters_routes_1 = __importDefault(require("./modules/letters/letters.routes"));
 const backup_routes_1 = __importDefault(require("./modules/backup/backup.routes"));
+const assets_routes_1 = __importDefault(require("./modules/assets/assets.routes"));
 dotenv_1.default.config();
 const app = (0, express_1.default)();
 const PORT = process.env.PORT || 5000;
@@ -58,6 +59,7 @@ app.use('/api/audit', audit_routes_1.default);
 app.use('/api/sync', sync_routes_1.default);
 app.use('/api/letters', letters_routes_1.default);
 app.use('/api/backup', backup_routes_1.default);
+app.use('/api/assets', assets_routes_1.default);
 // Static frontend serving (Production & Hybrid mode)
 const frontendDist = path_1.default.resolve(__dirname, '../../frontend/dist');
 if (fs_1.default.existsSync(frontendDist)) {
