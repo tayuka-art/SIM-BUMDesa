@@ -194,6 +194,67 @@ try {
   `);
 } catch (_) {}
 
+// Auto-migration for fixed assets & depreciation tracking
+try {
+  db.exec('ALTER TABLE assets ADD COLUMN organization_id TEXT;');
+} catch (_) {}
+try {
+  db.exec('ALTER TABLE assets ADD COLUMN asset_account_id TEXT;');
+} catch (_) {}
+try {
+  db.exec('ALTER TABLE assets ADD COLUMN accumulated_account_id TEXT;');
+} catch (_) {}
+try {
+  db.exec('ALTER TABLE assets ADD COLUMN expense_account_id TEXT;');
+} catch (_) {}
+try {
+  db.exec('ALTER TABLE assets ADD COLUMN salvage_value REAL DEFAULT 0;');
+} catch (_) {}
+try {
+  db.exec("ALTER TABLE assets ADD COLUMN depreciation_method TEXT DEFAULT 'garis_lurus';");
+} catch (_) {}
+try {
+  db.exec("ALTER TABLE assets ADD COLUMN acquisition_source TEXT DEFAULT 'pembelian_kas';");
+} catch (_) {}
+try {
+  db.exec('ALTER TABLE assets ADD COLUMN funding_account_id TEXT;');
+} catch (_) {}
+try {
+  db.exec('ALTER TABLE assets ADD COLUMN acquisition_journal_id TEXT;');
+} catch (_) {}
+try {
+  db.exec('ALTER TABLE assets ADD COLUMN last_depreciated_period TEXT;');
+} catch (_) {}
+try {
+  db.exec("ALTER TABLE assets ADD COLUMN status TEXT DEFAULT 'aktif';");
+} catch (_) {}
+try {
+  db.exec("ALTER TABLE assets ADD COLUMN created_at TEXT DEFAULT (datetime('now'));");
+} catch (_) {}
+try {
+  db.exec("ALTER TABLE assets ADD COLUMN updated_at TEXT DEFAULT (datetime('now'));");
+} catch (_) {}
+
+try {
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS asset_depreciations (
+      id TEXT PRIMARY KEY,
+      asset_id TEXT NOT NULL REFERENCES assets(id) ON DELETE CASCADE,
+      period_ym TEXT NOT NULL,
+      depreciation_date TEXT NOT NULL,
+      amount REAL NOT NULL,
+      accumulated_after REAL NOT NULL,
+      book_value_after REAL NOT NULL,
+      journal_entry_id TEXT,
+      reversal_journal_id TEXT,
+      status TEXT NOT NULL DEFAULT 'posted',
+      notes TEXT,
+      created_by TEXT,
+      created_at TEXT DEFAULT (datetime('now'))
+    );
+  `);
+} catch (_) {}
+
 export interface RunResult {
   changes: number | bigint;
   lastInsertRowid: number | bigint;
