@@ -1,44 +1,4 @@
 {
-  "backup-bumdesa-2026-11-02_11-46-49.db": {
-    "filename": "backup-bumdesa-2026-11-02_11-46-49.db",
-    "type": "sqlite",
-    "note": "Uji Coba Snapshot Otomatis",
-    "author": "Bambang Sutrisno, S.Kom.",
-    "createdAt": "2026-11-02T04:46:49.631Z",
-    "size": 4489216
-  },
-  "backup-bumdesa-2026-11-02_11-46-49.json": {
-    "filename": "backup-bumdesa-2026-11-02_11-46-49.json",
-    "type": "json",
-    "note": "Uji Coba Snapshot Otomatis",
-    "author": "Bambang Sutrisno, S.Kom.",
-    "createdAt": "2026-11-02T04:46:49.631Z",
-    "size": 2478575
-  },
-  "safety-pre-restore-2026-11-02_11-50-37.db": {
-    "filename": "safety-pre-restore-2026-11-02_11-50-37.db",
-    "type": "sqlite",
-    "note": "Snapshot Keamanan Otomatis Sebelum Restore",
-    "author": "Sistem Pengaman BUMDesa",
-    "createdAt": "2026-11-02T04:50:37.876Z",
-    "size": 4489216
-  },
-  "safety-pre-clear-dummy-2026-11-05_11-03-35.db": {
-    "filename": "safety-pre-clear-dummy-2026-11-05_11-03-35.db",
-    "type": "sqlite",
-    "note": "Safety Backup Otomatis Sebelum Hapus Data Dummy",
-    "author": "Sistem Pengaman BUMDesa",
-    "createdAt": "2026-11-05T04:03:35.781Z",
-    "size": 4489216
-  },
-  "safety-pre-clear-dummy-2026-11-05_11-03-35.json": {
-    "filename": "safety-pre-clear-dummy-2026-11-05_11-03-35.json",
-    "type": "json",
-    "note": "Safety Backup JSON Sebelum Hapus Data Dummy",
-    "author": "Sistem Pengaman BUMDesa",
-    "createdAt": "2026-11-05T04:03:35.781Z",
-    "size": 2483573
-  },
   "safety-pre-clear-dummy-2026-11-05_11-04-16.db": {
     "filename": "safety-pre-clear-dummy-2026-11-05_11-04-16.db",
     "type": "sqlite",
@@ -54,5 +14,53 @@
     "author": "Sistem Pengaman BUMDesa",
     "createdAt": "2026-11-05T04:04:16.446Z",
     "size": 2483573
+  },
+  "backup-bumdesa-2026-11-18_20-58-40.db": {
+    "filename": "backup-bumdesa-2026-11-18_20-58-40.db",
+    "type": "sqlite",
+    "note": "Snapshot Database SQLite Penuh",
+    "author": "Siti Nurhaliza, S.Ak.",
+    "createdAt": "2026-11-18T13:58:40.290Z",
+    "size": 4681728
+  },
+  "backup-bumdesa-2026-11-18_20-58-40.json": {
+    "filename": "backup-bumdesa-2026-11-18_20-58-40.json",
+    "type": "json",
+    "note": "Ekspor Data Terstruktur JSON",
+    "author": "Siti Nurhaliza, S.Ak.",
+    "createdAt": "2026-11-18T13:58:40.290Z",
+    "size": 3056696
+  },
+  "backup-bumdesa-2026-11-19_13-43-13.db": {
+    "filename": "backup-bumdesa-2026-11-19_13-43-13.db",
+    "type": "sqlite",
+    "note": "Snapshot Database SQLite Penuh",
+    "author": "Bambang Sutrisno, S.Kom.",
+    "createdAt": "2026-11-19T06:43:13.064Z",
+    "size": 5087232
+  },
+  "backup-bumdesa-2026-11-19_13-43-13.json": {
+    "filename": "backup-bumdesa-2026-11-19_13-43-13.json",
+    "type": "json",
+    "note": "Ekspor Data Terstruktur JSON",
+    "author": "Bambang Sutrisno, S.Kom.",
+    "createdAt": "2026-11-19T06:43:13.064Z",
+    "size": 3171684
+  },
+  "backup-bumdesa-2026-12-07_15-43-30.db": {
+    "filename": "backup-bumdesa-2026-12-07_15-43-30.db",
+    "type": "sqlite",
+    "note": "Snapshot Database SQLite Penuh",
+    "author": "Bambang Sutrisno, S.Kom.",
+    "createdAt": "2026-12-07T08:43:30.105Z",
+    "size": 5087232
+  },
+  "backup-bumdesa-2026-12-07_15-43-30.json": {
+    "filename": "backup-bumdesa-2026-12-07_15-43-30.json",
+    "type": "json",
+    "note": "Ekspor Data Terstruktur JSON",
+    "author": "Bambang Sutrisno, S.Kom.",
+    "createdAt": "2026-12-07T08:43:30.105Z",
+    "size": 3274220
   }
 }
