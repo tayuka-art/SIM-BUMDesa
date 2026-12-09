@@ -5,11 +5,62 @@ import { recordAuditLog } from '../../middleware/audit.middleware';
 
 const router = Router();
 
+// Kolom organisasi yang boleh dikembalikan GET / (whitelist eksplisit,
+// bukan SELECT *). Semua kolom ini dijamin ada oleh auto-migration di
+// db/database.ts (schema.sql + ALTER TABLE pejabat/logo/tema) pada DB
+// yang sudah ada; pada DB baru hasil seed, seed membuat ulang tabel dari
+// schema.sql sehingga kolom ALTER bisa belum ada — karena itu SELECT
+// hanya memakai kolom yang benar-benar ada (PRAGMA table_info) dan
+// kolom yang belum ada dinormalisasi ke null, agar endpoint tidak 500.
+const ORG_COLUMNS = [
+  'id', 'name', 'organization_code', 'village_name', 'district_name',
+  'regency_name', 'province_name', 'legal_identity_number', 'address',
+  'phone', 'email', 'logo_bumdes_url', 'logo_desa_url',
+  'theme_color', 'theme_mode',
+  'leader_name',
+  'director_name', 'director_title', 'director_nik', 'director_phone', 'director_sk',
+  'secretary_name', 'secretary_title', 'secretary_nik', 'secretary_phone',
+  'treasurer_name', 'treasurer_title', 'treasurer_nik', 'treasurer_phone', 'treasurer_reg_no',
+  'advisor_name', 'advisor_title', 'supervisor_name', 'supervisor_title',
+  'created_at', 'updated_at'
+];
+
+// Peran yang boleh melihat NIK & HP pejabat secara lengkap.
+const FULL_OFFICER_DATA_ROLES = ['admin', 'direktur', 'bendahara'];
+
+// Sensor NIK: 6 digit pertama + 8 bintang + 4 digit terakhir,
+// mis. 3302151208850001 -> 330215********0001.
+function maskNik(nik: string | null | undefined): string | null {
+  if (!nik) return nik ?? null;
+  const s = String(nik);
+  if (s.length >= 10) return s.slice(0, 6) + '********' + s.slice(-4);
+  if (s.length > 4) return '*'.repeat(s.length - 4) + s.slice(-4);
+  return '****';
+}
+
 // Get Organization Profile
 router.get('/', authMiddleware, (req: Request, res: Response) => {
+  const existingCols = new Set(
+    query.all<any>(`PRAGMA table_info(organizations)`).map((c) => c.name as string)
+  );
+  const cols = ORG_COLUMNS.filter((c) => existingCols.has(c));
   const org = query.get<any>(`
-    SELECT * FROM organizations LIMIT 1
+    SELECT ${cols.join(', ')} FROM organizations LIMIT 1
   `);
+  if (org) {
+    for (const c of ORG_COLUMNS) if (!(c in org)) org[c] = null;
+  }
+
+  // NIK disensor & HP pejabat disembunyikan untuk peran selain
+  // admin/direktur/bendahara; ketiga peran itu tetap melihat lengkap.
+  if (org && !FULL_OFFICER_DATA_ROLES.includes(req.user?.role || '')) {
+    org.director_nik = maskNik(org.director_nik);
+    org.secretary_nik = maskNik(org.secretary_nik);
+    org.treasurer_nik = maskNik(org.treasurer_nik);
+    org.director_phone = null;
+    org.secretary_phone = null;
+    org.treasurer_phone = null;
+  }
   const businessUnits = query.all<any>(`
     SELECT bu.*, 
       (SELECT COUNT(*) FROM market_units WHERE business_unit_id = bu.id) as totalMarketUnits,
@@ -130,7 +181,7 @@ router.put('/', authMiddleware, requireRole('admin', 'direktur'), (req: Request,
 });
 
 // Update Theme and Aesthetic Color Preference
-router.put('/theme', authMiddleware, (req: Request, res: Response) => {
+router.put('/theme', authMiddleware, requireRole('admin', 'direktur'), (req: Request, res: Response) => {
   const { theme_color, theme_mode } = req.body;
   const org = query.get<any>('SELECT id FROM organizations LIMIT 1');
   if (!org) return res.status(404).json({ error: 'Organisasi belum dibuat' });
