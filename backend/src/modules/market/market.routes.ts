@@ -1,7 +1,7 @@
 import { Router, Request, Response } from 'express';
 import { v4 as uuidv4 } from 'uuid';
 import { query } from '../../db/database';
-import { authMiddleware } from '../../middleware/auth.middleware';
+import { authMiddleware, requireRole } from '../../middleware/auth.middleware';
 import { recordAuditLog } from '../../middleware/audit.middleware';
 
 const router = Router();
@@ -146,7 +146,7 @@ router.get('/units/:id', authMiddleware, (req: Request, res: Response) => {
 });
 
 // 4b. Update Market Unit Details (Nama Pemilik, Status, Bukti, Harga, dll)
-router.put('/units/:id', authMiddleware, (req: Request, res: Response) => {
+router.put('/units/:id', authMiddleware, requireRole('admin', 'direktur', 'bendahara', 'petugas_pasar'), (req: Request, res: Response) => {
   const { id } = req.params;
   const {
     owner_name,
@@ -208,7 +208,7 @@ router.put('/units/:id', authMiddleware, (req: Request, res: Response) => {
 });
 
 // 4c. Batch Update Layout Coordinates (Drag & Drop Floor Plan)
-router.patch('/units/layout/batch', authMiddleware, (req: Request, res: Response) => {
+router.patch('/units/layout/batch', authMiddleware, requireRole('admin', 'direktur', 'bendahara'), (req: Request, res: Response) => {
   const { updates } = req.body;
   if (!Array.isArray(updates) || updates.length === 0) {
     return res.status(400).json({ error: 'Data koordinat layout tidak valid' });
@@ -231,7 +231,7 @@ router.patch('/units/layout/batch', authMiddleware, (req: Request, res: Response
 });
 
 // 4d. Add Unit History (Riwayat Kepemilikan / Sewa / Peralihan)
-router.post('/units/:id/history', authMiddleware, (req: Request, res: Response) => {
+router.post('/units/:id/history', authMiddleware, requireRole('admin', 'direktur', 'bendahara', 'petugas_pasar'), (req: Request, res: Response) => {
   const { id } = req.params;
   const {
     change_type,
@@ -273,7 +273,7 @@ router.post('/units/:id/history', authMiddleware, (req: Request, res: Response) 
 });
 
 // 4e. Delete Unit History
-router.delete('/units/history/:historyId', authMiddleware, (req: Request, res: Response) => {
+router.delete('/units/history/:historyId', authMiddleware, requireRole('admin', 'direktur', 'bendahara', 'petugas_pasar'), (req: Request, res: Response) => {
   const { historyId } = req.params;
   query.run('DELETE FROM market_unit_histories WHERE id = ?', [historyId]);
   res.json({ message: 'Riwayat berhasil dihapus' });
@@ -305,7 +305,7 @@ router.get('/merchants', authMiddleware, (req: Request, res: Response) => {
 });
 
 // 6. Create Merchant
-router.post('/merchants', authMiddleware, (req: Request, res: Response) => {
+router.post('/merchants', authMiddleware, requireRole('admin', 'direktur', 'bendahara', 'petugas_pasar'), (req: Request, res: Response) => {
   const { full_name, nik, phone, address, business_type } = req.body;
   if (!full_name) return res.status(400).json({ error: 'Nama pedagang wajib diisi' });
 
@@ -324,8 +324,72 @@ router.post('/merchants', authMiddleware, (req: Request, res: Response) => {
   res.json({ message: 'Pedagang berhasil didaftarkan', id, merchant_code });
 });
 
+// 6b. Update Merchant (validasi sama seperti POST: nama wajib diisi)
+router.put('/merchants/:id', authMiddleware, requireRole('admin', 'direktur', 'bendahara', 'petugas_pasar'), (req: Request, res: Response) => {
+  const { id } = req.params;
+  const { full_name, nik, phone, address, business_type, status } = req.body;
+
+  const existing = query.get<any>('SELECT * FROM merchants WHERE id = ?', [id]);
+  if (!existing) {
+    return res.status(404).json({ error: 'Pedagang tidak ditemukan' });
+  }
+  if (!full_name || !String(full_name).trim()) {
+    return res.status(400).json({ error: 'Nama pedagang wajib diisi' });
+  }
+
+  query.run(`
+    UPDATE merchants
+    SET full_name = ?, nik = ?, phone = ?, address = ?, business_type = ?, status = ?
+    WHERE id = ?
+  `, [
+    String(full_name).trim(),
+    nik !== undefined ? nik : existing.nik,
+    phone !== undefined ? phone : existing.phone,
+    address !== undefined ? address : existing.address,
+    business_type || existing.business_type,
+    status || existing.status,
+    id
+  ]);
+
+  recordAuditLog(req.user!.id, 'UPDATE_MERCHANT', 'merchants', id, `Memperbarui data pedagang ${String(full_name).trim()} (${existing.merchant_code})`);
+
+  res.json({ message: 'Data pedagang berhasil diperbarui' });
+});
+
+// 6c. Delete Merchant — ditolak bila masih punya okupansi/tagihan aktif
+router.delete('/merchants/:id', authMiddleware, requireRole('admin', 'direktur', 'bendahara', 'petugas_pasar'), (req: Request, res: Response) => {
+  const { id } = req.params;
+
+  const existing = query.get<any>('SELECT * FROM merchants WHERE id = ?', [id]);
+  if (!existing) {
+    return res.status(404).json({ error: 'Pedagang tidak ditemukan' });
+  }
+
+  const activeOccupancy = query.get<any>(
+    "SELECT COUNT(*) as c FROM market_occupancies WHERE merchant_id = ? AND status = 'aktif'",
+    [id]
+  )?.c || 0;
+  if (activeOccupancy > 0) {
+    return res.status(400).json({ error: 'Pedagang tidak dapat dihapus karena masih memiliki okupansi aktif di pasar' });
+  }
+
+  const activeCharges = query.get<any>(
+    "SELECT COUNT(*) as c FROM market_charges WHERE merchant_id = ? AND status IN ('unpaid', 'partial', 'overdue') AND (amount_due - amount_paid) > 0",
+    [id]
+  )?.c || 0;
+  if (activeCharges > 0) {
+    return res.status(400).json({ error: 'Pedagang tidak dapat dihapus karena masih memiliki tagihan yang belum lunas' });
+  }
+
+  query.run('DELETE FROM merchants WHERE id = ?', [id]);
+
+  recordAuditLog(req.user!.id, 'DELETE_MERCHANT', 'merchants', id, `Menghapus pedagang ${existing.full_name} (${existing.merchant_code})`);
+
+  res.json({ message: 'Pedagang berhasil dihapus' });
+});
+
 // 7. Occupancies & Agreements
-router.post('/occupancies', authMiddleware, (req: Request, res: Response) => {
+router.post('/occupancies', authMiddleware, requireRole('admin', 'direktur', 'bendahara', 'petugas_pasar'), (req: Request, res: Response) => {
   const { market_unit_id, merchant_id, start_date, end_date, billing_cycle, rate_agreed, agreement_number } = req.body;
   if (!market_unit_id || !merchant_id || !rate_agreed) {
     return res.status(400).json({ error: 'Data tempat usaha, pedagang, dan tarif sewa wajib diisi' });
@@ -385,7 +449,7 @@ router.get('/charges', authMiddleware, (req: Request, res: Response) => {
 });
 
 // 9. Record Payment (With Idempotency Key, partial payment support, auto-allocation to charges)
-router.post('/payments', authMiddleware, (req: Request, res: Response) => {
+router.post('/payments', authMiddleware, requireRole('admin', 'direktur', 'bendahara', 'petugas_pasar'), (req: Request, res: Response) => {
   const { merchant_id, amount, method, notes, charge_id, idempotency_key } = req.body;
   if (!merchant_id || !amount || amount <= 0) {
     return res.status(400).json({ error: 'Pedagang dan nominal pembayaran yang valid wajib diisi' });
