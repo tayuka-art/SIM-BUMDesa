@@ -57,7 +57,7 @@ function formatBytes(bytes: number): string {
 }
 
 // 1. Get Database & Backup System Info
-router.get('/info', authMiddleware, (req: Request, res: Response) => {
+router.get('/info', authMiddleware, requireRole('admin', 'direktur', 'bendahara'), (req: Request, res: Response) => {
   try {
     // Flush WAL checkpoint to get clean size
     query.exec('PRAGMA wal_checkpoint(TRUNCATE);');
@@ -132,7 +132,7 @@ router.get('/info', authMiddleware, (req: Request, res: Response) => {
 });
 
 // 2. List all backup snapshots in server
-router.get('/list', authMiddleware, (req: Request, res: Response) => {
+router.get('/list', authMiddleware, requireRole('admin', 'direktur', 'bendahara'), (req: Request, res: Response) => {
   try {
     const meta = getMetadata();
     const files = fs
@@ -268,7 +268,7 @@ router.post(
 );
 
 // 4. Download a backup snapshot file
-router.get('/download/:filename', authMiddleware, (req: Request, res: Response) => {
+router.get('/download/:filename', authMiddleware, requireRole('admin', 'direktur', 'bendahara'), (req: Request, res: Response) => {
   try {
     const rawFilename = req.params.filename;
     // Prevent path traversal
@@ -287,7 +287,7 @@ router.get('/download/:filename', authMiddleware, (req: Request, res: Response) 
 });
 
 // 5. Instant Live Download (Direct from active DB to client)
-router.get('/export/instant', authMiddleware, (req: Request, res: Response) => {
+router.get('/export/instant', authMiddleware, requireRole('admin', 'direktur', 'bendahara'), (req: Request, res: Response) => {
   try {
     const format = req.query.format === 'json' ? 'json' : 'sqlite';
     const now = new Date();
