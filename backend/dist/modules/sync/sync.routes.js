@@ -35,7 +35,7 @@ router.get('/status', auth_middleware_1.authMiddleware, (req, res) => {
     });
 });
 // 2. Client Push Batch (from PWA Offline Queue)
-router.post('/push', auth_middleware_1.authMiddleware, (req, res) => {
+router.post('/push', auth_middleware_1.authMiddleware, (0, auth_middleware_1.requireRole)('admin', 'direktur', 'bendahara', 'petugas_pasar', 'pengelola_pangan'), (req, res) => {
     const { queue } = req.body; // array of offline transactions
     if (!Array.isArray(queue) || queue.length === 0) {
         return res.status(400).json({ error: 'Antrean transaksi kosong' });
