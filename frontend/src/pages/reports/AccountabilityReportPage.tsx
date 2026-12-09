@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { api } from '../../services/api';
+import { InfoButton } from '../../components/common/InfoButton';
 import { formatRupiah, formatTanggal } from '../../utils/formatters';
 import { 
   Award, 
@@ -37,6 +38,7 @@ export function AccountabilityReportPage() {
   const [semester, setSemester] = useState<'1' | '2'>('1');
   const [data, setData] = useState<any>(null);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
 
   // Edit Modal State
   const [showEditModal, setShowEditModal] = useState(false);
@@ -56,6 +58,7 @@ export function AccountabilityReportPage() {
   const loadData = async () => {
     try {
       setLoading(true);
+      setLoadError(null);
       const res = await api.get(
         `/reports/accountability?period_type=${periodType}&year=${year}&semester=${semester}`
       );
@@ -74,6 +77,9 @@ export function AccountabilityReportPage() {
       }
     } catch (err: any) {
       console.error(err);
+      // v1.4: gagal load tidak lagi diam-diam menampilkan angka Rp 0 dan
+      // narasi fallback organisasi contoh.
+      setLoadError(err.message || 'Gagal memuat laporan pertanggungjawaban');
       error(err.message || 'Gagal memuat laporan pertanggungjawaban');
     } finally {
       setLoading(false);
@@ -139,13 +145,131 @@ export function AccountabilityReportPage() {
     }
   };
 
-  const handleApprove = async () => {
-    const reportTypeKey = periodType === 'semesteran' ? `lpj_semester_${semester}` : 'lpj_tahunan';
+  // ---- Ubah Data LPJ per bab (v1.4.2) ----
+  // Override isi LPJ: Bab III (kartu angka), Bab V (kartu operasional),
+  // Bab XII (3 kartu rencana), Bab XIII (tabel risiko). Nilai override hanya
+  // mengubah TAMPILAN LPJ periode ini; jurnal & data operasional tidak berubah.
+  type BabKey = 'bab3' | 'bab5' | 'bab12' | 'bab13';
+  const BAB_KEYS: Record<BabKey, string[]> = {
+    bab3: ['highlights.totalAset', 'highlights.asetLancar', 'highlights.totalPendapatan', 'highlights.labaBersih', 'highlights.pades'],
+    bab5: ['market.totalUnits', 'market.kios', 'market.los', 'market.lapak', 'market.terisi', 'market.kosong', 'market.renovasi', 'market.pedagang', 'market.retribusi', 'food.kambing', 'food.kambingLahir', 'food.kolam', 'food.siklusTanam', 'food.penjualanPanen', 'food.surplus'],
+    bab12: ['rencana.card1Title', 'rencana.card1Text', 'rencana.card2Title', 'rencana.card2Text', 'rencana.card3Title', 'rencana.card3Text'],
+    bab13: ['risiko.rows']
+  };
+  const [editingBab, setEditingBab] = useState<BabKey | null>(null);
+  const [draft, setDraft] = useState<Record<string, any>>({});
+  const [savingBab, setSavingBab] = useState(false);
+  const canEditLpj = ['admin', 'direktur', 'bendahara'].includes(user?.role || '');
+  const overriddenFields: string[] = data?.overriddenFields || [];
+  const isOverridden = (key: string) => overriddenFields.includes(key);
+  const babHasOverride = (bab: BabKey) => BAB_KEYS[bab].some((k) => isOverridden(k));
+
+  const openBabEditor = (bab: BabKey) => {
+    const d: Record<string, any> = {};
+    if (bab === 'bab3') {
+      const h = data?.highlights || {};
+      d['highlights.totalAset'] = String(h.totalAset ?? data?.financial?.posisiKeuangan?.totalAset ?? 0);
+      d['highlights.asetLancar'] = String(h.asetLancar ?? data?.financial?.posisiKeuangan?.asetLancar ?? 0);
+      d['highlights.totalPendapatan'] = String(h.totalPendapatan ?? data?.financial?.pendapatan?.total ?? 0);
+      d['highlights.labaBersih'] = String(h.labaBersih ?? data?.financial?.labaBersih ?? 0);
+      d['highlights.pades'] = String(h.pades ?? data?.financial?.profitAllocation?.pades ?? 0);
+    } else if (bab === 'bab5') {
+      const m = data?.operational?.market || {};
+      const f = data?.operational?.food?.summary || {};
+      d['market.totalUnits'] = String(m.totalUnits ?? 0);
+      d['market.kios'] = String(m.byType?.kios ?? 0);
+      d['market.los'] = String(m.byType?.los ?? 0);
+      d['market.lapak'] = String(m.byType?.lapak ?? 0);
+      d['market.terisi'] = String(m.occupancy?.terisi ?? 0);
+      d['market.kosong'] = String(m.occupancy?.kosong ?? 0);
+      d['market.renovasi'] = String(m.occupancy?.renovasi ?? 0);
+      d['market.pedagang'] = String(m.activeMerchants ?? 0);
+      d['market.retribusi'] = String(m.billing?.totalPaid ?? 0);
+      d['food.kambing'] = String(f.kambing ?? 0);
+      d['food.kambingLahir'] = String(f.kambingLahir ?? 0);
+      d['food.kolam'] = String(f.kolam ?? 0);
+      d['food.siklusTanam'] = String(f.siklusTanam ?? 0);
+      d['food.penjualanPanen'] = String(f.penjualanPanen ?? 0);
+      d['food.surplus'] = String(f.surplusPangan ?? 0);
+    } else if (bab === 'bab12') {
+      const cards = data?.rencana?.cards || [];
+      [0, 1, 2].forEach((i) => {
+        d[`rencana.card${i + 1}Title`] = cards[i]?.title || '';
+        d[`rencana.card${i + 1}Text`] = cards[i]?.text || '';
+      });
+    } else if (bab === 'bab13') {
+      d['risiko.rows'] = (data?.risiko?.rows || []).map((r: any) => ({
+        kategori: r.kategori || '', dampak: r.dampak || '', mitigasi: r.mitigasi || ''
+      }));
+    }
+    setDraft(d);
+    setEditingBab(bab);
+  };
+
+  const saveBab = async (bab: BabKey) => {
+    const overrides: Record<string, any> = {};
+    for (const key of BAB_KEYS[bab]) {
+      if (key === 'risiko.rows') {
+        const rows = (draft['risiko.rows'] || [])
+          .map((r: any) => ({ kategori: (r.kategori || '').trim(), dampak: (r.dampak || '').trim(), mitigasi: (r.mitigasi || '').trim() }))
+          .filter((r: any) => r.kategori || r.dampak || r.mitigasi);
+        overrides[key] = rows.length > 0 ? rows : null;
+        continue;
+      }
+      const raw = draft[key];
+      if (BAB_KEYS.bab12.includes(key)) {
+        overrides[key] = (raw || '').trim() === '' ? null : String(raw).trim();
+        continue;
+      }
+      if (raw === '' || raw === null || raw === undefined) { overrides[key] = null; continue; }
+      const n = Number(raw);
+      if (!Number.isFinite(n) || n < 0) {
+        error(`Nilai ${key} harus angka 0 atau lebih.`);
+        return;
+      }
+      overrides[key] = n;
+    }
+    setSavingBab(true);
+    try {
+      await api.put('/reports/lpj/overrides', {
+        period_type: periodType, year, semester, overrides
+      });
+      success('Isi LPJ berhasil disimpan.');
+      setEditingBab(null);
+      loadData();
+    } catch (err: any) {
+      error(err.message || 'Gagal menyimpan isi LPJ');
+    } finally {
+      setSavingBab(false);
+    }
+  };
+
+  const resetBab = async (bab: BabKey) => {
+    if (!window.confirm('Kembalikan bab ini ke data sistem? Nilai yang diubah manual akan dihapus.')) return;
+    setSavingBab(true);
+    try {
+      const overrides: Record<string, any> = {};
+      BAB_KEYS[bab].forEach((k) => { overrides[k] = null; });
+      await api.put('/reports/lpj/overrides', {
+        period_type: periodType, year, semester, overrides
+      });
+      success('Bab ini dikembalikan ke data sistem.');
+      setEditingBab(null);
+      loadData();
+    } catch (err: any) {
+      error(err.message || 'Gagal mengembalikan data sistem');
+    } finally {
+      setSavingBab(false);
+    }
+  };
+
+  const handleApprove = async () => {    const reportTypeKey = periodType === 'semesteran' ? `lpj_semester_${semester}` : 'lpj_tahunan';
     try {
       const res = await api.post('/reports/approve', {
         report_type: reportTypeKey,
         status: 'approved',
-        notes: `Pengesahan Berita Acara ${data?.period?.title || 'LPJ BUMDesa'} Tahun ${year}`
+        notes: `Pengesahan Berita Acara ${data?.period?.title || 'LPJ BUMDesa'} Tahun ${year}`,
+        document_hash: data?.documentHash
       });
       success(res.message);
       loadData();
@@ -159,6 +283,21 @@ export function AccountabilityReportPage() {
       <div className="p-16 text-center text-xs text-slate-500">
         <Award className="w-10 h-10 text-emerald-600 animate-pulse mx-auto mb-3" />
         Menyusun Dokumen Lengkap Laporan Pertanggungjawaban (LPJ) & CALK...
+      </div>
+    );
+  }
+
+  if (loadError && !data) {
+    return (
+      <div className="p-8">
+        <div className="max-w-2xl mx-auto bg-rose-50 border border-rose-200 rounded-2xl p-6 text-center">
+          <AlertTriangle className="w-8 h-8 text-rose-600 mx-auto mb-3" />
+          <h3 className="font-bold text-rose-900">Dokumen LPJ tidak dapat dimuat</h3>
+          <p className="text-xs text-rose-700 mt-1">{loadError}</p>
+          <button onClick={() => loadData()} className="mt-4 px-4 py-2 bg-rose-700 text-white rounded-xl text-xs font-bold">
+            Coba Lagi
+          </button>
+        </div>
       </div>
     );
   }
@@ -311,7 +450,7 @@ export function AccountabilityReportPage() {
       </div>
 
       {/* Main Document Paper (Print-Ready Canvas) */}
-      <div className="bg-white rounded-3xl border border-slate-200 shadow-sm p-6 sm:p-10 max-w-5xl mx-auto space-y-9 print-clean text-slate-800">
+      <div className="bg-white rounded-3xl border border-slate-200 shadow-sm p-6 sm:p-10 max-w-4xl mx-auto space-y-9 print-clean text-slate-800">
         {/* 1. KOP SURAT RESMI LEMBAGA DINAS DESA & BUMDESA */}
         <ReportHeader
           title={period?.title || 'Laporan Pertanggungjawaban (LPJ)'}
@@ -348,7 +487,7 @@ export function AccountabilityReportPage() {
 
           <p className="text-xs text-slate-800 leading-relaxed text-justify">
             {sections?.pendahuluan?.content ||
-              "Laporan Pertanggungjawaban (LPJ) ini disusun sebagai bentuk transparansi, akuntabilitas publik, dan pertanggungjawaban hukum Direksi serta Pengelola Operasional BUMDesa 'Maju Bersama Sejahtera' kepada masyarakat Desa Sukamaju melalui forum Musyawarah Desa (Musdes). Landasan hukum penyusunan mengacu pada Undang-Undang No. 6 Tahun 2014 tentang Desa, Peraturan Pemerintah No. 11 Tahun 2021 tentang Badan Usaha Milik Desa, Peraturan Menteri Desa PDTT No. 3 Tahun 2021, serta Peraturan Desa Sukamaju No. 04 Tahun 2021 tentang Pendirian dan Pengelolaan BUMDesa."}
+              `Laporan Pertanggungjawaban (LPJ) ini disusun sebagai bentuk transparansi, akuntabilitas publik, dan pertanggungjawaban hukum Direksi serta Pengelola Operasional BUMDesa '${org?.name || ''}' kepada masyarakat Desa ${org?.village_name || ''} melalui forum Musyawarah Desa (Musdes). Landasan hukum penyusunan mengacu pada Undang-Undang No. 6 Tahun 2014 tentang Desa, Peraturan Pemerintah No. 11 Tahun 2021 tentang Badan Usaha Milik Desa, Peraturan Menteri Desa PDTT No. 3 Tahun 2021, serta Peraturan Desa ${org?.village_name || ''} No. 04 Tahun 2021 tentang Pendirian dan Pengelolaan BUMDesa.`}
           </p>
         </section>
 
@@ -376,7 +515,7 @@ export function AccountabilityReportPage() {
 
           <p className="text-xs text-slate-800 leading-relaxed text-justify">
             {sections?.profil_singkat?.content ||
-              "BUMDesa 'Maju Bersama Sejahtera' Desa Sukamaju berbadan hukum resmi Kementerian Hukum dan HAM RI Nomor AHU-00142.AH.02.01.TAHUN 2021. Visi: Mewujudkan kemandirian ekonomi desa yang berkeadilan, berdaya saing, dan berkesinambungan. Misi: Mengoptimalkan pemanfaatan aset produktif milik desa, memperluas kesempatan berusaha dan lapangan kerja bagi warga desa, serta memberikan kontribusi nyata terhadap Pendapatan Asli Desa (PADes)."}
+              `BUMDesa '${org?.name || ''}' Desa ${org?.village_name || ''} berbadan hukum resmi Kementerian Hukum dan HAM RI Nomor ${org?.legal_identity_number || ''}. Visi: Mewujudkan kemandirian ekonomi desa yang berkeadilan, berdaya saing, dan berkesinambungan. Misi: Mengoptimalkan pemanfaatan aset produktif milik desa, memperluas kesempatan berusaha dan lapangan kerja bagi warga desa, serta memberikan kontribusi nyata terhadap Pendapatan Asli Desa (PADes).`}
           </p>
 
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs pt-1">
@@ -405,28 +544,99 @@ export function AccountabilityReportPage() {
 
         {/* 3. IKHTISAR KEUANGAN */}
         <section id="sec-3" className="space-y-3 pt-2">
-          <div className="flex items-center gap-2 border-b-2 border-slate-900 pb-1.5">
-            <span className="font-mono font-bold text-xs bg-slate-900 text-white px-2 py-0.5 rounded">
-              BAB III
-            </span>
-            <h3 className="font-extrabold text-sm sm:text-base text-slate-950 uppercase">
-              3. Ikhtisar Keuangan (Financial Highlights)
-            </h3>
+          <div className="flex items-center justify-between border-b-2 border-slate-900 pb-1.5">
+            <div className="flex items-center gap-2">
+              <span className="font-mono font-bold text-xs bg-slate-900 text-white px-2 py-0.5 rounded">
+                BAB III
+              </span>
+              <h3 className="font-extrabold text-sm sm:text-base text-slate-950 uppercase">
+                3. Ikhtisar Keuangan (Financial Highlights)
+              </h3>
+              {babHasOverride('bab3') && (
+                <span className="no-print text-[10px] bg-amber-100 text-amber-800 font-bold px-2 py-0.5 rounded-full">Data diubah manual</span>
+              )}
+            </div>
+            {canEditLpj && editingBab !== 'bab3' && (
+              <button
+                type="button"
+                onClick={() => openBabEditor('bab3')}
+                className="no-print inline-flex items-center gap-1 text-[11px] font-semibold text-amber-700 hover:text-amber-800 hover:underline"
+              >
+                <Pencil className="w-3 h-3" /> Ubah Data
+              </button>
+            )}
           </div>
 
+          {editingBab === 'bab3' ? (
+            <div className="no-print p-4 bg-amber-50/60 border border-amber-300 rounded-2xl space-y-3">
+              <p className="text-[11px] text-amber-800 leading-relaxed">
+                <InfoButton helpKey="form-lpj-override" /> Angka di bawah ini menggantikan angka sistem <strong>hanya untuk LPJ periode ini</strong>
+                (Bab VII–IX tetap memakai angka jurnal). Kosongkan isian untuk kembali ke data sistem.
+              </p>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+                {([
+                  ['highlights.totalAset', 'Total Aset Desa (Rp)'],
+                  ['highlights.asetLancar', 'Aset Lancar (Rp)'],
+                  ['highlights.totalPendapatan', 'Total Pendapatan (Rp)'],
+                  ['highlights.labaBersih', 'Laba Bersih Usaha (Rp)'],
+                  ['highlights.pades', `Setoran PADes (${data?.highlights?.padesPercent ?? fin?.profitAllocation?.padesPercent ?? 35}%) (Rp)`]
+                ] as const).map(([key, label]) => (
+                  <label key={key} className="block">
+                    <span className="font-semibold text-slate-700 flex items-center gap-1.5">
+                      {label}
+                      {isOverridden(key) && <span className="text-[9px] bg-amber-200 text-amber-900 font-bold px-1.5 py-0.5 rounded-full">manual</span>}
+                    </span>
+                    <input
+                      type="number"
+                      min={0}
+                      value={draft[key] ?? ''}
+                      onChange={(e) => setDraft({ ...draft, [key]: e.target.value })}
+                      placeholder="Kosong = data sistem"
+                      className="mt-1 w-full px-3 py-2 bg-white border border-amber-300 rounded-xl font-bold text-right text-slate-900 focus:outline-none focus:ring-2 focus:ring-amber-500"
+                    />
+                  </label>
+                ))}
+              </div>
+              <div className="flex flex-wrap items-center gap-2 pt-1">
+                <button
+                  type="button"
+                  onClick={() => saveBab('bab3')}
+                  disabled={savingBab}
+                  className="inline-flex items-center gap-1.5 px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-bold disabled:opacity-50"
+                >
+                  <Save className="w-3.5 h-3.5" /> {savingBab ? 'Menyimpan...' : 'Simpan'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setEditingBab(null)}
+                  className="inline-flex items-center gap-1.5 px-4 py-2 bg-white border border-slate-300 text-slate-700 rounded-xl text-xs font-bold"
+                >
+                  <X className="w-3.5 h-3.5" /> Batal
+                </button>
+                <button
+                  type="button"
+                  onClick={() => resetBab('bab3')}
+                  disabled={savingBab}
+                  className="inline-flex items-center gap-1.5 px-4 py-2 bg-white border border-amber-300 text-amber-800 rounded-xl text-xs font-bold disabled:opacity-50"
+                >
+                  Kembalikan ke data sistem
+                </button>
+              </div>
+            </div>
+          ) : (
           <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
             <div className="p-3.5 bg-slate-50 border border-slate-200 rounded-xl text-center print:border-black">
               <span className="text-[10px] font-bold text-slate-500 uppercase block">Total Aset Desa</span>
               <span className="text-sm sm:text-base font-black text-slate-900 mt-1 block">
-                {formatRupiah(fin?.posisiKeuangan?.totalAset || 0)}
+                {formatRupiah(data?.highlights?.totalAset ?? fin?.posisiKeuangan?.totalAset ?? 0)}
               </span>
-              <span className="text-[9px] text-slate-500">Lancar: {formatRupiah(fin?.posisiKeuangan?.asetLancar || 0)}</span>
+              <span className="text-[9px] text-slate-500">Lancar: {formatRupiah(data?.highlights?.asetLancar ?? fin?.posisiKeuangan?.asetLancar ?? 0)}</span>
             </div>
 
             <div className="p-3.5 bg-blue-50/70 border border-blue-200 rounded-xl text-center print:border-black">
               <span className="text-[10px] font-bold text-blue-700 uppercase block">Total Pendapatan</span>
               <span className="text-sm sm:text-base font-black text-blue-900 mt-1 block">
-                {formatRupiah(fin?.pendapatan?.total || 0)}
+                {formatRupiah(data?.highlights?.totalPendapatan ?? fin?.pendapatan?.total ?? 0)}
               </span>
               <span className="text-[9px] text-blue-600">Unit Pasar & Ketahanan Pangan</span>
             </div>
@@ -434,19 +644,20 @@ export function AccountabilityReportPage() {
             <div className="p-3.5 bg-emerald-50/70 border border-emerald-200 rounded-xl text-center print:border-black">
               <span className="text-[10px] font-bold text-emerald-700 uppercase block">Laba Bersih Usaha</span>
               <span className="text-sm sm:text-base font-black text-emerald-900 mt-1 block">
-                {formatRupiah(fin?.labaBersih || 0)}
+                {formatRupiah(data?.highlights?.labaBersih ?? fin?.labaBersih ?? 0)}
               </span>
               <span className="text-[9px] text-emerald-600">Surplus Bersih Periode Berjalan</span>
             </div>
 
             <div className="p-3.5 bg-amber-50/70 border border-amber-200 rounded-xl text-center print:border-black">
-              <span className="text-[10px] font-bold text-amber-700 uppercase block">Setoran PADes (40%)</span>
+              <span className="text-[10px] font-bold text-amber-700 uppercase block">Setoran PADes ({data?.highlights?.padesPercent ?? fin?.profitAllocation?.padesPercent ?? 35}%)</span>
               <span className="text-sm sm:text-base font-black text-amber-900 mt-1 block">
-                {formatRupiah(fin?.profitAllocation?.pades || 0)}
+                {formatRupiah(data?.highlights?.pades ?? fin?.profitAllocation?.pades ?? 0)}
               </span>
               <span className="text-[9px] text-amber-700">Kontribusi Kas Asli Desa</span>
             </div>
           </div>
+          )}
         </section>
 
         {/* 4. LAPORAN MANAGEMENT */}
@@ -473,7 +684,7 @@ export function AccountabilityReportPage() {
 
           <p className="text-xs text-slate-800 leading-relaxed text-justify">
             {sections?.laporan_management?.content ||
-              "Sepanjang periode berjalan, manajemen pelaksana operasional BUMDesa memfokuskan strategi pada tiga pilar utama: penertiban administrasi perikatan sewa dan pemutakhiran data 220 unit kios, los, dan lapak Pasar Desa Sukamaju; perluasan program ketahanan pangan desa melalui pola kemitraan penggemukan kambing, budidaya bioflok lele, dan pertanian organik; serta peningkatan disiplin pembukuan berpasangan berbasis standar akuntansi keuangan. Seluruh kebijakan manajerial senantiasa dikonsultasikan bersama Penasihat (Kepala Desa) dan Badan Pengawas BUMDesa."}
+              `Sepanjang periode berjalan, manajemen pelaksana operasional BUMDesa memfokuskan strategi pada tiga pilar utama: penertiban administrasi perikatan sewa dan pemutakhiran data unit kios, los, dan lapak Pasar Desa ${org?.village_name || ''}; perluasan program ketahanan pangan desa melalui pola kemitraan penggemukan kambing, budidaya bioflok lele, dan pertanian organik; serta peningkatan disiplin pembukuan berpasangan berbasis standar akuntansi keuangan. Seluruh kebijakan manajerial senantiasa dikonsultasikan bersama Penasihat (Kepala Desa) dan Badan Pengawas BUMDesa.`}
           </p>
         </section>
 
@@ -487,30 +698,144 @@ export function AccountabilityReportPage() {
               <h3 className="font-extrabold text-sm sm:text-base text-slate-950 uppercase">
                 5. Analisa Kinerja Usaha Unit-Unit BUMDesa
               </h3>
+              {babHasOverride('bab5') && (
+                <span className="no-print text-[10px] bg-amber-100 text-amber-800 font-bold px-2 py-0.5 rounded-full">Data diubah manual</span>
+              )}
             </div>
-            {['admin', 'direktur', 'bendahara'].includes(user?.role || '') && (
-              <button
-                type="button"
-                onClick={() => handleOpenEditSection('analisa_kinerja')}
-                className="no-print inline-flex items-center gap-1 text-[11px] font-semibold text-amber-700 hover:text-amber-800 hover:underline"
-              >
-                <Pencil className="w-3 h-3" /> Sunting
-              </button>
-            )}
+            <div className="no-print flex items-center gap-3">
+              {canEditLpj && editingBab !== 'bab5' && (
+                <button
+                  type="button"
+                  onClick={() => openBabEditor('bab5')}
+                  className="inline-flex items-center gap-1 text-[11px] font-semibold text-amber-700 hover:text-amber-800 hover:underline"
+                >
+                  <Pencil className="w-3 h-3" /> Ubah Data
+                </button>
+              )}
+              {['admin', 'direktur', 'bendahara'].includes(user?.role || '') && (
+                <button
+                  type="button"
+                  onClick={() => handleOpenEditSection('analisa_kinerja')}
+                  className="inline-flex items-center gap-1 text-[11px] font-semibold text-amber-700 hover:text-amber-800 hover:underline"
+                >
+                  <Pencil className="w-3 h-3" /> Sunting
+                </button>
+              )}
+            </div>
           </div>
 
           <p className="text-xs text-slate-800 leading-relaxed text-justify">
             {sections?.analisa_kinerja?.content ||
-              "Secara keseluruhan, kinerja operasional BUMDesa menunjukkan tren pertumbuhan yang sehat dan terukur. Unit Pasar Desa mencatatkan tingkat okupansi tempat usaha sebesar 81% dengan penerimaan sewa dan retribusi yang stabil serta rasio pemulihan piutang mencapai 91,2%. Sementara itu, Unit Usaha Ketahanan Pangan membukukan margin laba kotor yang memuaskan dari hasil penjualan ternak kambing dan panen padi organik seluas 3 hektar."}
+              "Secara keseluruhan, kinerja operasional BUMDesa menunjukkan tren pertumbuhan yang sehat dan terukur. Rincian kinerja per unit — tingkat okupansi tempat usaha pasar, penerimaan sewa dan retribusi, serta hasil penjualan ternak dan panen — tersaji pada tabel kinerja di bawah ini berdasarkan data operasional yang tercatat pada sistem."}
           </p>
 
+          {editingBab === 'bab5' ? (
+            <div className="no-print p-4 bg-amber-50/60 border border-amber-300 rounded-2xl space-y-4">
+              <p className="text-[11px] text-amber-800 leading-relaxed">
+                <InfoButton helpKey="form-lpj-override" /> Angka di bawah ini menggantikan data operasional <strong>hanya untuk LPJ periode ini</strong>.
+                Kosongkan isian untuk kembali ke data sistem. Okupansi dan komoditas aktif dihitung ulang otomatis dari angka yang diisi.
+              </p>
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4 text-xs">
+                <div className="p-4 bg-white rounded-2xl border border-amber-200 space-y-2.5">
+                  <strong className="block text-slate-900">Unit Pasar Desa</strong>
+                  {([
+                    ['market.totalUnits', 'Total Unit Pasar'],
+                    ['market.kios', 'Unit Kios'],
+                    ['market.los', 'Unit Los'],
+                    ['market.lapak', 'Unit Lapak'],
+                    ['market.terisi', 'Unit Terisi / Disewa'],
+                    ['market.kosong', 'Unit Kosong'],
+                    ['market.renovasi', 'Unit Renovasi'],
+                    ['market.pedagang', 'Pedagang Aktif'],
+                    ['market.retribusi', 'Realisasi Penerimaan Retribusi (Rp)']
+                  ] as const).map(([key, label]) => (
+                    <label key={key} className="flex items-center justify-between gap-2">
+                      <span className="font-semibold text-slate-700 flex items-center gap-1.5">
+                        {label}
+                        {isOverridden(key) && <span className="text-[9px] bg-amber-200 text-amber-900 font-bold px-1.5 py-0.5 rounded-full">manual</span>}
+                      </span>
+                      <input
+                        type="number"
+                        min={0}
+                        value={draft[key] ?? ''}
+                        onChange={(e) => setDraft({ ...draft, [key]: e.target.value })}
+                        placeholder="data sistem"
+                        className="w-32 px-2 py-1.5 bg-white border border-amber-300 rounded-lg font-bold text-right text-slate-900 focus:outline-none focus:ring-2 focus:ring-amber-500"
+                      />
+                    </label>
+                  ))}
+                  <p className="text-[11px] text-slate-500 pt-1">
+                    Okupansi terhitung: <strong className="text-slate-900">
+                      {Number(draft['market.totalUnits']) > 0 ? Math.round((Number(draft['market.terisi']) || 0) / Number(draft['market.totalUnits']) * 100) : 0}%
+                    </strong>
+                  </p>
+                </div>
+                <div className="p-4 bg-white rounded-2xl border border-amber-200 space-y-2.5">
+                  <strong className="block text-slate-900">Unit Ketahanan Pangan & Ternak</strong>
+                  {([
+                    ['food.kambing', 'Populasi Kambing Etawa (ekor)'],
+                    ['food.kambingLahir', 'Kelahiran Kambing (ekor)'],
+                    ['food.kolam', 'Kolam Bioflok (kolam)'],
+                    ['food.siklusTanam', 'Siklus Tanam Padi'],
+                    ['food.penjualanPanen', 'Total Penjualan Panen (Rp)'],
+                    ['food.surplus', 'Surplus Usaha Pangan (Rp)']
+                  ] as const).map(([key, label]) => (
+                    <label key={key} className="flex items-center justify-between gap-2">
+                      <span className="font-semibold text-slate-700 flex items-center gap-1.5">
+                        {label}
+                        {isOverridden(key) && <span className="text-[9px] bg-amber-200 text-amber-900 font-bold px-1.5 py-0.5 rounded-full">manual</span>}
+                      </span>
+                      <input
+                        type="number"
+                        min={0}
+                        value={draft[key] ?? ''}
+                        onChange={(e) => setDraft({ ...draft, [key]: e.target.value })}
+                        placeholder="data sistem"
+                        className="w-32 px-2 py-1.5 bg-white border border-amber-300 rounded-lg font-bold text-right text-slate-900 focus:outline-none focus:ring-2 focus:ring-amber-500"
+                      />
+                    </label>
+                  ))}
+                  <p className="text-[11px] text-slate-500 pt-1">
+                    Komoditas aktif terhitung: <strong className="text-slate-900">
+                      {((Number(draft['food.kambing']) || 0) > 0 ? 1 : 0) + ((Number(draft['food.kolam']) || 0) > 0 ? 1 : 0) + ((Number(draft['food.siklusTanam']) || 0) > 0 ? 1 : 0)}
+                    </strong>
+                  </p>
+                </div>
+              </div>
+              <div className="flex flex-wrap items-center gap-2 pt-1">
+                <button
+                  type="button"
+                  onClick={() => saveBab('bab5')}
+                  disabled={savingBab}
+                  className="inline-flex items-center gap-1.5 px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-bold disabled:opacity-50"
+                >
+                  <Save className="w-3.5 h-3.5" /> {savingBab ? 'Menyimpan...' : 'Simpan'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setEditingBab(null)}
+                  className="inline-flex items-center gap-1.5 px-4 py-2 bg-white border border-slate-300 text-slate-700 rounded-xl text-xs font-bold"
+                >
+                  <X className="w-3.5 h-3.5" /> Batal
+                </button>
+                <button
+                  type="button"
+                  onClick={() => resetBab('bab5')}
+                  disabled={savingBab}
+                  className="inline-flex items-center gap-1.5 px-4 py-2 bg-white border border-amber-300 text-amber-800 rounded-xl text-xs font-bold disabled:opacity-50"
+                >
+                  Kembalikan ke data sistem
+                </button>
+              </div>
+            </div>
+          ) : (
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4 text-xs">
             {/* Unit Pasar */}
             <div className="p-4 bg-slate-50 rounded-2xl border border-slate-200 print:border-black space-y-2">
               <div className="flex items-center justify-between border-b border-slate-200 pb-2">
                 <span className="font-bold text-slate-900 flex items-center gap-1.5">
                   <Building2 className="w-4 h-4 text-blue-700" />
-                  Unit Pasar Desa (220 Unit)
+                  Unit Pasar Desa ({op?.market?.totalUnits || 0} Unit)
                 </span>
                 <span className="font-semibold text-blue-700">Okupansi: {op?.market?.occupancyRate}%</span>
               </div>
@@ -549,32 +874,39 @@ export function AccountabilityReportPage() {
                   <Sprout className="w-4 h-4 text-emerald-700" />
                   Unit Ketahanan Pangan & Ternak
                 </span>
-                <span className="font-semibold text-emerald-700">3 Komoditas Aktif</span>
+                <span className="font-semibold text-emerald-700">
+                  {op?.food?.summary?.komoditasAktif ?? ((op?.food?.livestock ? 1 : 0) + ((op?.food?.fishBatches?.length || 0) > 0 ? 1 : 0) + ((op?.food?.crops?.length || 0) > 0 ? 1 : 0))} Komoditas Aktif
+                </span>
               </div>
               <div className="space-y-1.5 text-slate-700">
                 <div className="flex justify-between">
                   <span>Populasi Kambing Etawa:</span>
-                  <span className="font-bold">{op?.food?.livestock?.current_count} Ekor (Lahir: +{op?.food?.livestock?.birth_count})</span>
+                  {(op?.food?.summary?.kambing ?? op?.food?.livestock?.current_count ?? 0) > 0 ? (
+                    <span className="font-bold">{op?.food?.summary?.kambing ?? op.food.livestock.current_count} Ekor (Lahir: +{op?.food?.summary?.kambingLahir ?? op?.food?.livestock?.birth_count ?? 0})</span>
+                  ) : (
+                    <span className="font-bold text-slate-500 italic">Belum ada batch ternak</span>
+                  )}
                 </div>
                 <div className="flex justify-between">
                   <span>Budidaya Kolam Bioflok:</span>
-                  <span className="font-bold">3 Kolam (Lele & Nila Merah)</span>
+                  <span className="font-bold">{(op?.food?.summary?.kolam ?? op?.food?.fishBatches?.length ?? 0) > 0 ? `${op?.food?.summary?.kolam ?? op.food.fishBatches.length} Kolam` : 'Belum ada data kolam'}</span>
                 </div>
                 <div className="flex justify-between">
-                  <span>Sawah Padi Ciherang Organik:</span>
-                  <span className="font-bold">3 Ha (Panen 16.250 Kg)</span>
+                  <span>Sawah Padi Organik:</span>
+                  <span className="font-bold">{(op?.food?.summary?.siklusTanam ?? op?.food?.crops?.length ?? 0) > 0 ? `${op?.food?.summary?.siklusTanam ?? op.food.crops.length} Siklus Tanam` : 'Belum ada data tanaman'}</span>
                 </div>
                 <div className="flex justify-between text-emerald-700 font-semibold pt-1 border-t border-slate-200">
                   <span>Total Penjualan Panen:</span>
-                  <span className="font-bold">{formatRupiah(op?.food?.sales?.totalSales || 0)}</span>
+                  <span className="font-bold">{formatRupiah(op?.food?.summary?.penjualanPanen ?? op?.food?.sales?.totalSales ?? 0)}</span>
                 </div>
                 <div className="flex justify-between pt-1 border-t border-slate-200 font-bold text-slate-900">
                   <span>Surplus Usaha Pangan:</span>
-                  <span className="text-emerald-700">{formatRupiah((fin?.pendapatan?.pangan || 0) - (fin?.beban?.pangan || 0))}</span>
+                  <span className="text-emerald-700">{formatRupiah(op?.food?.summary?.surplusPangan ?? ((fin?.pendapatan?.pangan || 0) - (fin?.beban?.pangan || 0)))}</span>
                 </div>
               </div>
             </div>
           </div>
+          )}
         </section>
 
         {/* 6. LAPORAN LABA RUGI */}
@@ -611,6 +943,13 @@ export function AccountabilityReportPage() {
                   <td className="py-2 px-4 text-right text-slate-700">{formatRupiah(fin?.pendapatan?.pangan || 0)}</td>
                   <td></td>
                 </tr>
+                {(fin?.pendapatan?.lain || 0) !== 0 && (
+                  <tr>
+                    <td className="py-2 px-4 pl-8 text-slate-700">Pendapatan Lain-lain (Bunga Bank & Jasa Giro)</td>
+                    <td className="py-2 px-4 text-right text-slate-700">{formatRupiah(fin?.pendapatan?.lain || 0)}</td>
+                    <td></td>
+                  </tr>
+                )}
                 <tr className="bg-blue-50/50 font-bold text-blue-950">
                   <td className="py-2.5 px-4 pl-4">TOTAL PENDAPATAN KONSOLIDASI</td>
                   <td></td>
@@ -677,26 +1016,14 @@ export function AccountabilityReportPage() {
                 <tr className="bg-slate-50 font-bold text-slate-900">
                   <td colSpan={3} className="py-2 px-4">A. ASET LANCAR</td>
                 </tr>
-                <tr>
-                  <td className="py-2 px-4 pl-8 text-slate-700">1.1.01.01 Kas Kasir Unit Pasar Desa</td>
-                  <td className="py-2 px-4 text-right text-slate-700">{formatRupiah(94000000)}</td>
-                  <td></td>
-                </tr>
-                <tr>
-                  <td className="py-2 px-4 pl-8 text-slate-700">1.1.01.02 Kas Operasional Ketahanan Pangan</td>
-                  <td className="py-2 px-4 text-right text-slate-700">{formatRupiah(8800000)}</td>
-                  <td></td>
-                </tr>
-                <tr>
-                  <td className="py-2 px-4 pl-8 text-slate-700">1.1.01.04 Bank BPD Jateng (Rekening Giro Operasional)</td>
-                  <td className="py-2 px-4 text-right text-slate-700">{formatRupiah(250000000)}</td>
-                  <td></td>
-                </tr>
-                <tr>
-                  <td className="py-2 px-4 pl-8 text-slate-700">1.1.02.01 Piutang Retribusi Sewa Tempat Usaha</td>
-                  <td className="py-2 px-4 text-right text-slate-700">{formatRupiah(op?.market?.billing?.totalArrears || 200000)}</td>
-                  <td></td>
-                </tr>
+                {/* v1.4: rincian dari saldo akun periode berjalan — bukan angka contoh */}
+                {(fin?.posisiKeuanganDetail?.asetLancar?.items || []).map((a: any) => (
+                  <tr key={a.id}>
+                    <td className="py-2 px-4 pl-8 text-slate-700">{a.code} {a.name}</td>
+                    <td className="py-2 px-4 text-right text-slate-700">{formatRupiah(a.balance)}</td>
+                    <td></td>
+                  </tr>
+                ))}
                 <tr className="bg-slate-100/70 font-bold text-slate-900">
                   <td className="py-2.5 px-4 pl-4">TOTAL ASET LANCAR</td>
                   <td></td>
@@ -706,16 +1033,13 @@ export function AccountabilityReportPage() {
                 <tr className="bg-slate-50 font-bold text-slate-900">
                   <td colSpan={3} className="py-2 px-4">B. ASET TETAP & INFRASTRUKTUR DESA</td>
                 </tr>
-                <tr>
-                  <td className="py-2 px-4 pl-8 text-slate-700">1.2.01.02 Bangunan Gedung Kios & Los Pasar Desa</td>
-                  <td className="py-2 px-4 text-right text-slate-700">{formatRupiah(200000000)}</td>
-                  <td></td>
-                </tr>
-                <tr>
-                  <td className="py-2 px-4 pl-8 text-slate-700">1.2.01.04 Fasilitas Kandang Kambing Komunal & Kolam Bioflok</td>
-                  <td className="py-2 px-4 text-right text-slate-700">{formatRupiah(0)}</td>
-                  <td></td>
-                </tr>
+                {(fin?.posisiKeuanganDetail?.asetTetap?.items || []).map((a: any) => (
+                  <tr key={a.id}>
+                    <td className="py-2 px-4 pl-8 text-slate-700">{a.code} {a.name}</td>
+                    <td className="py-2 px-4 text-right text-slate-700">{formatRupiah(a.balance)}</td>
+                    <td></td>
+                  </tr>
+                ))}
                 <tr className="bg-slate-100/70 font-bold text-slate-900">
                   <td className="py-2.5 px-4 pl-4">TOTAL ASET TETAP BERSIH</td>
                   <td></td>
@@ -758,11 +1082,14 @@ export function AccountabilityReportPage() {
                 <tr className="bg-slate-50 font-bold text-slate-900">
                   <td colSpan={3} className="py-2 px-4">A. KEWAJIBAN (LIABILITAS)</td>
                 </tr>
-                <tr>
-                  <td className="py-2 px-4 pl-8 text-slate-700">Kewajiban Jangka Pendek / Titipan Jaminan Pedagang</td>
-                  <td className="py-2 px-4 text-right text-slate-700">{formatRupiah(fin?.posisiKeuangan?.kewajiban || 0)}</td>
-                  <td></td>
-                </tr>
+                {/* v1.4: rincian dari saldo akun periode berjalan */}
+                {(fin?.posisiKeuanganDetail?.kewajiban?.items || []).map((a: any) => (
+                  <tr key={a.id}>
+                    <td className="py-2 px-4 pl-8 text-slate-700">{a.code} {a.name}</td>
+                    <td className="py-2 px-4 text-right text-slate-700">{formatRupiah(a.balance)}</td>
+                    <td></td>
+                  </tr>
+                ))}
                 <tr className="bg-slate-100/70 font-bold text-slate-900">
                   <td className="py-2.5 px-4 pl-4">TOTAL KEWAJIBAN</td>
                   <td></td>
@@ -772,16 +1099,13 @@ export function AccountabilityReportPage() {
                 <tr className="bg-slate-50 font-bold text-slate-900">
                   <td colSpan={3} className="py-2 px-4">B. EKUITAS / PERMODALAN DESA</td>
                 </tr>
-                <tr>
-                  <td className="py-2 px-4 pl-8 text-slate-700">3.1.01.01 Penyertaan Modal Awal Pemerintah Desa (APBDes)</td>
-                  <td className="py-2 px-4 text-right text-slate-700">{formatRupiah(fin?.posisiKeuangan?.ekuitasModal || 500000000)}</td>
-                  <td></td>
-                </tr>
-                <tr>
-                  <td className="py-2 px-4 pl-8 text-slate-700">3.1.02.01 Cadangan Modal BUMDesa Akumulatif</td>
-                  <td className="py-2 px-4 text-right text-slate-700">{formatRupiah(0)}</td>
-                  <td></td>
-                </tr>
+                {(fin?.posisiKeuanganDetail?.ekuitas?.items || []).map((a: any) => (
+                  <tr key={a.id}>
+                    <td className="py-2 px-4 pl-8 text-slate-700">{a.code} {a.name}</td>
+                    <td className="py-2 px-4 text-right text-slate-700">{formatRupiah(a.balance)}</td>
+                    <td></td>
+                  </tr>
+                ))}
                 <tr>
                   <td className="py-2 px-4 pl-8 text-slate-700">Surplus / Laba Bersih Tahun Berjalan</td>
                   <td className="py-2 px-4 text-right text-emerald-800 font-bold">{formatRupiah(fin?.labaBersih || 0)}</td>
@@ -797,7 +1121,7 @@ export function AccountabilityReportPage() {
                 <tr>
                   <td colSpan={2} className="py-3 px-4 uppercase">TOTAL KEWAJIBAN & EKUITAS (SEIMBANG):</td>
                   <td className="py-3 px-4 text-right text-emerald-400 font-black text-sm">
-                    {formatRupiah(fin?.posisiKeuangan?.totalEkuitas || 0)}
+                    {formatRupiah((fin?.posisiKeuangan?.kewajiban || 0) + (fin?.posisiKeuangan?.totalEkuitas || 0))}
                   </td>
                 </tr>
               </tfoot>
@@ -827,17 +1151,26 @@ export function AccountabilityReportPage() {
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100 text-slate-700">
+                {/* v1.4: semua baris dihitung dari jurnal periode berjalan;
+                    baris-barisnya menjumlah ke saldo akhir. Alokasi SHU hanya
+                    usulan (belum dibukukan) sehingga tidak dikurangkan. */}
                 <tr>
                   <td className="py-2.5 px-4 font-semibold text-slate-900">Saldo Awal per 1 Januari {year}</td>
-                  <td className="py-2.5 px-4 text-right">{formatRupiah(500000000)}</td>
-                  <td className="py-2.5 px-4 text-right">{formatRupiah(0)}</td>
-                  <td className="py-2.5 px-4 text-right font-bold text-slate-900">{formatRupiah(500000000)}</td>
+                  <td className="py-2.5 px-4 text-right">{formatRupiah(fin?.perubahanEkuitas?.saldoAwalModal || 0)}</td>
+                  <td className="py-2.5 px-4 text-right">{formatRupiah(fin?.perubahanEkuitas?.saldoAwalLaba || 0)}</td>
+                  <td className="py-2.5 px-4 text-right font-bold text-slate-900">{formatRupiah((fin?.perubahanEkuitas?.saldoAwalModal || 0) + (fin?.perubahanEkuitas?.saldoAwalLaba || 0))}</td>
                 </tr>
                 <tr>
                   <td className="py-2.5 px-4 pl-8">Tambahan Penyertaan Modal Desa (APBDes)</td>
-                  <td className="py-2.5 px-4 text-right">{formatRupiah(0)}</td>
+                  <td className="py-2.5 px-4 text-right">{formatRupiah(fin?.perubahanEkuitas?.penyertaanModalBaru || 0)}</td>
                   <td className="py-2.5 px-4 text-right">-</td>
-                  <td className="py-2.5 px-4 text-right">{formatRupiah(0)}</td>
+                  <td className="py-2.5 px-4 text-right">{formatRupiah(fin?.perubahanEkuitas?.penyertaanModalBaru || 0)}</td>
+                </tr>
+                <tr>
+                  <td className="py-2.5 px-4 pl-8">Cadangan & Saldo Laba Ditahan</td>
+                  <td className="py-2.5 px-4 text-right">{formatRupiah(fin?.perubahanEkuitas?.cadanganDanLabaDitahan || 0)}</td>
+                  <td className="py-2.5 px-4 text-right">-</td>
+                  <td className="py-2.5 px-4 text-right">{formatRupiah(fin?.perubahanEkuitas?.cadanganDanLabaDitahan || 0)}</td>
                 </tr>
                 <tr className="bg-emerald-50/40">
                   <td className="py-2.5 px-4 pl-8 text-emerald-900 font-semibold">Laba Bersih Usaha Periode Berjalan</td>
@@ -845,31 +1178,31 @@ export function AccountabilityReportPage() {
                   <td className="py-2.5 px-4 text-right text-emerald-800 font-bold">{formatRupiah(fin?.labaBersih || 0)}</td>
                   <td className="py-2.5 px-4 text-right text-emerald-800 font-bold">{formatRupiah(fin?.labaBersih || 0)}</td>
                 </tr>
-                <tr>
-                  <td className="py-2.5 px-4 pl-8 text-slate-500">Rencana Pembagian PADes (40%)</td>
-                  <td className="py-2.5 px-4 text-right">-</td>
-                  <td className="py-2.5 px-4 text-right text-slate-500 font-mono">({formatRupiah(fin?.profitAllocation?.pades || 0)})</td>
-                  <td className="py-2.5 px-4 text-right text-slate-500 font-mono">({formatRupiah(fin?.profitAllocation?.pades || 0)})</td>
-                </tr>
-                <tr>
-                  <td className="py-2.5 px-4 pl-8 text-slate-500">Alokasi Cadangan Modal & Sosial</td>
-                  <td className="py-2.5 px-4 text-right font-mono">+{formatRupiah(fin?.profitAllocation?.cadanganModal || 0)}</td>
-                  <td className="py-2.5 px-4 text-right text-slate-500 font-mono">({formatRupiah(fin?.profitAllocation?.cadanganModal || 0)})</td>
-                  <td className="py-2.5 px-4 text-right">-</td>
-                </tr>
               </tbody>
               <tfoot className="bg-slate-100 font-black border-t-2 border-slate-900 text-slate-950 text-xs">
                 <tr>
                   <td className="py-3 px-4">SALDO EKUITAS AKHIR PERIODE:</td>
-                  <td className="py-3 px-4 text-right">{formatRupiah(500000000)}</td>
-                  <td className="py-3 px-4 text-right text-emerald-900">{formatRupiah(fin?.labaBersih || 0)}</td>
+                  <td className="py-3 px-4 text-right">{formatRupiah(fin?.perubahanEkuitas?.saldoAkhirModal || 0)}</td>
+                  <td className="py-3 px-4 text-right text-emerald-900">{formatRupiah(fin?.perubahanEkuitas?.saldoAkhirLaba || 0)}</td>
                   <td className="py-3 px-4 text-right text-emerald-950 font-black text-sm">
-                    {formatRupiah(fin?.posisiKeuangan?.totalEkuitas || 0)}
+                    {formatRupiah(fin?.perubahanEkuitas?.saldoAkhirEkuitas || 0)}
                   </td>
                 </tr>
               </tfoot>
             </table>
           </div>
+
+          {/* Usulan alokasi laba — memo, belum dibukukan sebagai jurnal */}
+          {fin?.perubahanEkuitas?.alokasiUsulan && (
+            <div className="p-3 bg-amber-50/60 border border-amber-200 rounded-xl text-[11px] text-amber-900 leading-relaxed">
+              <strong>Usulan alokasi laba periode berjalan</strong> (sesuai AD/ART & Musdes, belum dibukukan sebagai jurnal sehingga tidak mengurangi saldo ekuitas di atas):
+              PADes {fin.perubahanEkuitas.alokasiUsulan.padesPercent}% = {formatRupiah(fin.perubahanEkuitas.alokasiUsulan.pades)};
+              Cadangan Modal {fin.perubahanEkuitas.alokasiUsulan.cadanganModalPercent}% = {formatRupiah(fin.perubahanEkuitas.alokasiUsulan.cadanganModal)};
+              Jasa Pengurus {fin.perubahanEkuitas.alokasiUsulan.jasaProduksiPercent}% = {formatRupiah(fin.perubahanEkuitas.alokasiUsulan.jasaProduksi)};
+              Dana Pendidikan {fin.perubahanEkuitas.alokasiUsulan.danaPendidikanPercent}% = {formatRupiah(fin.perubahanEkuitas.alokasiUsulan.danaPendidikan)};
+              Dana Sosial {fin.perubahanEkuitas.alokasiUsulan.danaSosialPercent}% = {formatRupiah(fin.perubahanEkuitas.alokasiUsulan.danaSosial)}.
+            </div>
+          )}
         </section>
 
         {/* 10. LAPORAN ARUS KAS */}
@@ -894,31 +1227,33 @@ export function AccountabilityReportPage() {
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100 text-slate-700">
+                {/* v1.4: arus kas metode langsung dari jurnal — investasi &
+                    pendanaan bukan lagi Rp 0, saldo awal bukan lagi fallback. */}
                 <tr>
                   <td className="py-2.5 px-4 font-semibold text-slate-900">A. Arus Kas dari Aktivitas Operasi</td>
-                  <td className="py-2.5 px-4 text-right text-emerald-800">{formatRupiah(fin?.pendapatan?.total || 0)}</td>
-                  <td className="py-2.5 px-4 text-right text-rose-800">{formatRupiah(fin?.beban?.total || 0)}</td>
-                  <td className="py-2.5 px-4 text-right font-bold text-emerald-900">{formatRupiah(fin?.arusKas?.arusKasOperasi || 0)}</td>
+                  <td className="py-2.5 px-4 text-right text-emerald-800">{formatRupiah((fin?.arusKas?.operasi?.penerimaanPasar || 0) + (fin?.arusKas?.operasi?.penerimaanPangan || 0) + (fin?.arusKas?.operasi?.penerimaanLain || 0))}</td>
+                  <td className="py-2.5 px-4 text-right text-rose-800">{formatRupiah(fin?.arusKas?.operasi?.pengeluaranOperasional || 0)}</td>
+                  <td className="py-2.5 px-4 text-right font-bold text-emerald-900">{formatRupiah(fin?.arusKas?.operasi?.netKasOperasi || 0)}</td>
                 </tr>
                 <tr>
                   <td className="py-2.5 px-4 font-semibold text-slate-900">B. Arus Kas dari Aktivitas Investasi</td>
-                  <td className="py-2.5 px-4 text-right">-</td>
-                  <td className="py-2.5 px-4 text-right">{formatRupiah(0)}</td>
-                  <td className="py-2.5 px-4 text-right">{formatRupiah(0)}</td>
+                  <td className="py-2.5 px-4 text-right text-emerald-800">{formatRupiah(fin?.arusKas?.investasi?.penjualanAset || 0)}</td>
+                  <td className="py-2.5 px-4 text-right text-rose-800">{formatRupiah(fin?.arusKas?.investasi?.pengadaanAset || 0)}</td>
+                  <td className="py-2.5 px-4 text-right font-bold text-slate-900">{formatRupiah(fin?.arusKas?.investasi?.netKasInvestasi || 0)}</td>
                 </tr>
                 <tr>
                   <td className="py-2.5 px-4 font-semibold text-slate-900">C. Arus Kas dari Aktivitas Pendanaan</td>
-                  <td className="py-2.5 px-4 text-right">-</td>
-                  <td className="py-2.5 px-4 text-right">{formatRupiah(0)}</td>
-                  <td className="py-2.5 px-4 text-right">{formatRupiah(0)}</td>
+                  <td className="py-2.5 px-4 text-right text-emerald-800">{formatRupiah(fin?.arusKas?.pendanaan?.penyertaanModalDesa || 0)}</td>
+                  <td className="py-2.5 px-4 text-right text-rose-800">{formatRupiah(fin?.arusKas?.pendanaan?.pembayaranBagiHasil || 0)}</td>
+                  <td className="py-2.5 px-4 text-right font-bold text-slate-900">{formatRupiah(fin?.arusKas?.pendanaan?.netKasPendanaan || 0)}</td>
                 </tr>
                 <tr className="bg-slate-50 font-bold text-slate-900">
                   <td colSpan={3} className="py-2 px-4">Kenaikan / (Penurunan) Bersih Kas & Bank Periode Berjalan</td>
-                  <td className="py-2 px-4 text-right text-emerald-900">{formatRupiah(fin?.arusKas?.arusKasOperasi || 0)}</td>
+                  <td className="py-2 px-4 text-right text-emerald-900">{formatRupiah(fin?.arusKas?.kenaikanKas || 0)}</td>
                 </tr>
                 <tr>
                   <td colSpan={3} className="py-2 px-4 text-slate-600">Saldo Awal Kas dan Setara Kas per 1 Januari {year}</td>
-                  <td className="py-2 px-4 text-right text-slate-700">{formatRupiah(fin?.arusKas?.saldoAwalKas || 250000000)}</td>
+                  <td className="py-2 px-4 text-right text-slate-700">{formatRupiah(fin?.arusKas?.saldoAwalKas || 0)}</td>
                 </tr>
               </tbody>
               <tfoot className="bg-slate-900 text-white font-black text-xs">
@@ -1026,16 +1361,30 @@ export function AccountabilityReportPage() {
               <h3 className="font-extrabold text-sm sm:text-base text-slate-950 uppercase">
                 12. Rencana Strategis Kerja Tahun Depan
               </h3>
+              {babHasOverride('bab12') && (
+                <span className="no-print text-[10px] bg-amber-100 text-amber-800 font-bold px-2 py-0.5 rounded-full">Data diubah manual</span>
+              )}
             </div>
-            {['admin', 'direktur', 'bendahara'].includes(user?.role || '') && (
-              <button
-                type="button"
-                onClick={() => handleOpenEditSection('rencana_kerja')}
-                className="no-print inline-flex items-center gap-1 text-[11px] font-semibold text-amber-700 hover:text-amber-800 hover:underline"
-              >
-                <Pencil className="w-3 h-3" /> Sunting
-              </button>
-            )}
+            <div className="no-print flex items-center gap-3">
+              {canEditLpj && editingBab !== 'bab12' && (
+                <button
+                  type="button"
+                  onClick={() => openBabEditor('bab12')}
+                  className="inline-flex items-center gap-1 text-[11px] font-semibold text-amber-700 hover:text-amber-800 hover:underline"
+                >
+                  <Pencil className="w-3 h-3" /> Ubah Data
+                </button>
+              )}
+              {['admin', 'direktur', 'bendahara'].includes(user?.role || '') && (
+                <button
+                  type="button"
+                  onClick={() => handleOpenEditSection('rencana_kerja')}
+                  className="inline-flex items-center gap-1 text-[11px] font-semibold text-amber-700 hover:text-amber-800 hover:underline"
+                >
+                  <Pencil className="w-3 h-3" /> Sunting
+                </button>
+              )}
+            </div>
           </div>
 
           <p className="text-xs text-slate-800 leading-relaxed text-justify">
@@ -1043,26 +1392,89 @@ export function AccountabilityReportPage() {
               "Menyongsong tahun buku berikutnya, BUMDesa menetapkan sasaran strategis: (1) Penerapan sistem pembayaran retribusi harian 100% digital nontunai berbasis QRIS; (2) Revitalisasi infrastruktur los basah pasar desa dan penambahan fasilitas cold storage komoditas ikan; (3) Hilirisasi produk olahan pangan desa (kemasan beras organik bermerek BUMDes dan olahan lele beku); (4) Peningkatan target laba bersih konsolidasi sebesar 20% dan kenaikan alokasi setoran PADes ke Kas Desa."}
           </p>
 
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-3 text-xs pt-1">
-            <div className="p-3 bg-blue-50/60 border border-blue-200 rounded-xl">
-              <strong className="block text-blue-900 mb-1">Target Pasar Digital</strong>
-              <p className="text-blue-800 text-[11px] leading-relaxed">
-                Implementasi penuh tiket retribusi QRIS dan portal perpanjangan sewa online bagi 220 pedagang pasar.
+          {editingBab === 'bab12' ? (
+            <div className="no-print p-4 bg-amber-50/60 border border-amber-300 rounded-2xl space-y-4">
+              <p className="text-[11px] text-amber-800 leading-relaxed">
+                <InfoButton helpKey="form-lpj-override" /> Judul dan isi ketiga kartu rencana di bawah ini bisa diubah <strong>hanya untuk LPJ periode ini</strong>.
+                Kosongkan isian untuk kembali ke teks bawaan sistem.
               </p>
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-3 text-xs">
+                {[0, 1, 2].map((i) => (
+                  <div key={i} className="p-3 bg-white rounded-xl border border-amber-200 space-y-2">
+                    <label className="block">
+                      <span className="font-semibold text-slate-700 flex items-center gap-1.5">
+                        Judul Kartu {i + 1}
+                        {isOverridden(`rencana.card${i + 1}Title`) && <span className="text-[9px] bg-amber-200 text-amber-900 font-bold px-1.5 py-0.5 rounded-full">manual</span>}
+                      </span>
+                      <input
+                        type="text"
+                        value={draft[`rencana.card${i + 1}Title`] ?? ''}
+                        onChange={(e) => setDraft({ ...draft, [`rencana.card${i + 1}Title`]: e.target.value })}
+                        className="mt-1 w-full px-3 py-2 bg-white border border-amber-300 rounded-xl font-bold text-slate-900 focus:outline-none focus:ring-2 focus:ring-amber-500"
+                      />
+                    </label>
+                    <label className="block">
+                      <span className="font-semibold text-slate-700 flex items-center gap-1.5">
+                        Isi Kartu {i + 1}
+                        {isOverridden(`rencana.card${i + 1}Text`) && <span className="text-[9px] bg-amber-200 text-amber-900 font-bold px-1.5 py-0.5 rounded-full">manual</span>}
+                      </span>
+                      <textarea
+                        rows={4}
+                        value={draft[`rencana.card${i + 1}Text`] ?? ''}
+                        onChange={(e) => setDraft({ ...draft, [`rencana.card${i + 1}Text`]: e.target.value })}
+                        className="mt-1 w-full px-3 py-2 bg-white border border-amber-300 rounded-xl text-slate-800 focus:outline-none focus:ring-2 focus:ring-amber-500"
+                      />
+                    </label>
+                  </div>
+                ))}
+              </div>
+              <div className="flex flex-wrap items-center gap-2 pt-1">
+                <button
+                  type="button"
+                  onClick={() => saveBab('bab12')}
+                  disabled={savingBab}
+                  className="inline-flex items-center gap-1.5 px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-bold disabled:opacity-50"
+                >
+                  <Save className="w-3.5 h-3.5" /> {savingBab ? 'Menyimpan...' : 'Simpan'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setEditingBab(null)}
+                  className="inline-flex items-center gap-1.5 px-4 py-2 bg-white border border-slate-300 text-slate-700 rounded-xl text-xs font-bold"
+                >
+                  <X className="w-3.5 h-3.5" /> Batal
+                </button>
+                <button
+                  type="button"
+                  onClick={() => resetBab('bab12')}
+                  disabled={savingBab}
+                  className="inline-flex items-center gap-1.5 px-4 py-2 bg-white border border-amber-300 text-amber-800 rounded-xl text-xs font-bold disabled:opacity-50"
+                >
+                  Kembalikan ke data sistem
+                </button>
+              </div>
             </div>
-            <div className="p-3 bg-emerald-50/60 border border-emerald-200 rounded-xl">
-              <strong className="block text-emerald-900 mb-1">Ekspansi Bioflok & Padi</strong>
-              <p className="text-emerald-800 text-[11px] leading-relaxed">
-                Penambahan 4 kolam bioflok nila merah dan sertifikasi organik beras sawah kas desa seluas 5 hektar.
-              </p>
+          ) : (
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-3 text-xs pt-1">
+              {(data?.rencana?.cards || [
+                { title: 'Target Pasar Digital', text: `Implementasi penuh tiket retribusi QRIS dan portal perpanjangan sewa online bagi ${op?.market?.totalUnits || 0} pedagang pasar.` },
+                { title: 'Ekspansi Bioflok & Padi', text: 'Penambahan 4 kolam bioflok nila merah dan sertifikasi organik beras sawah kas desa seluas 5 hektar.' },
+                { title: 'Target Finansial & PADes', text: 'Pertumbuhan target omzet minimum 20% dan target setoran PADes ke RKUD sebesar Rp 30.000.000,00.' }
+              ]).map((card: any, i: number) => {
+                const styles = [
+                  { box: 'bg-blue-50/60 border-blue-200', title: 'text-blue-900', text: 'text-blue-800' },
+                  { box: 'bg-emerald-50/60 border-emerald-200', title: 'text-emerald-900', text: 'text-emerald-800' },
+                  { box: 'bg-amber-50/60 border-amber-200', title: 'text-amber-900', text: 'text-amber-800' }
+                ][i % 3];
+                return (
+                  <div key={i} className={`p-3 border rounded-xl ${styles.box}`}>
+                    <strong className={`block mb-1 ${styles.title}`}>{card.title}</strong>
+                    <p className={`${styles.text} text-[11px] leading-relaxed`}>{card.text}</p>
+                  </div>
+                );
+              })}
             </div>
-            <div className="p-3 bg-amber-50/60 border border-amber-200 rounded-xl">
-              <strong className="block text-amber-900 mb-1">Target Finansial & PADes</strong>
-              <p className="text-amber-800 text-[11px] leading-relaxed">
-                Pertumbuhan target omzet minimum 20% dan target setoran PADes ke RKUD sebesar Rp 30.000.000,00.
-              </p>
-            </div>
-          </div>
+          )}
         </section>
 
         {/* 13. RESIKO USAHA DAN LANGKAH PENGENDALIAN */}
@@ -1075,16 +1487,30 @@ export function AccountabilityReportPage() {
               <h3 className="font-extrabold text-sm sm:text-base text-slate-950 uppercase">
                 13. Resiko Usaha dan Langkah Pengendalian (Mitigasi)
               </h3>
+              {babHasOverride('bab13') && (
+                <span className="no-print text-[10px] bg-amber-100 text-amber-800 font-bold px-2 py-0.5 rounded-full">Data diubah manual</span>
+              )}
             </div>
-            {['admin', 'direktur', 'bendahara'].includes(user?.role || '') && (
-              <button
-                type="button"
-                onClick={() => handleOpenEditSection('resiko_pengendalian')}
-                className="no-print inline-flex items-center gap-1 text-[11px] font-semibold text-amber-700 hover:text-amber-800 hover:underline"
-              >
-                <Pencil className="w-3 h-3" /> Sunting
-              </button>
-            )}
+            <div className="no-print flex items-center gap-3">
+              {canEditLpj && editingBab !== 'bab13' && (
+                <button
+                  type="button"
+                  onClick={() => openBabEditor('bab13')}
+                  className="inline-flex items-center gap-1 text-[11px] font-semibold text-amber-700 hover:text-amber-800 hover:underline"
+                >
+                  <Pencil className="w-3 h-3" /> Ubah Data
+                </button>
+              )}
+              {['admin', 'direktur', 'bendahara'].includes(user?.role || '') && (
+                <button
+                  type="button"
+                  onClick={() => handleOpenEditSection('resiko_pengendalian')}
+                  className="inline-flex items-center gap-1 text-[11px] font-semibold text-amber-700 hover:text-amber-800 hover:underline"
+                >
+                  <Pencil className="w-3 h-3" /> Sunting
+                </button>
+              )}
+            </div>
           </div>
 
           <p className="text-xs text-slate-800 leading-relaxed text-justify">
@@ -1092,6 +1518,97 @@ export function AccountabilityReportPage() {
               "Manajemen mengidentifikasi dan memitigasi 4 risiko pokok: (1) Risiko Operasional: Kerentanan penyakit ternak dan fluktuasi cuaca; (2) Risiko Pasar: Fluktuasi harga komoditas panen; (3) Risiko Kredit / Tunggakan Sewa Pedagang; (4) Risiko Tata Kelola dan Fraud."}
           </p>
 
+          {editingBab === 'bab13' ? (
+            <div className="no-print p-4 bg-amber-50/60 border border-amber-300 rounded-2xl space-y-3">
+              <p className="text-[11px] text-amber-800 leading-relaxed">
+                <InfoButton helpKey="form-lpj-override" /> Setiap sel tabel risiko bisa diubah <strong>hanya untuk LPJ periode ini</strong>.
+                Baris bisa ditambah atau dihapus (maksimal 10 baris).
+              </p>
+              <div className="overflow-x-auto rounded-xl border border-amber-200 bg-white">
+                <table className="w-full text-xs text-left">
+                  <thead className="bg-amber-100/70 text-slate-900 font-bold border-b border-amber-200">
+                    <tr>
+                      <th className="py-2 px-3 w-10 text-center">No</th>
+                      <th className="py-2 px-3 w-48">Kategori Risiko</th>
+                      <th className="py-2 px-3">Potensi Dampak</th>
+                      <th className="py-2 px-3">Langkah Pengendalian & Mitigasi BUMDesa</th>
+                      <th className="py-2 px-3 w-10"></th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-amber-100">
+                    {(draft['risiko.rows'] || []).map((row: any, i: number) => (
+                      <tr key={i}>
+                        <td className="py-2 px-3 text-center font-bold">{i + 1}</td>
+                        {(['kategori', 'dampak', 'mitigasi'] as const).map((field) => (
+                          <td key={field} className="py-2 px-3">
+                            <textarea
+                              rows={2}
+                              value={row[field] || ''}
+                              onChange={(e) => {
+                                const rows = [...(draft['risiko.rows'] || [])];
+                                rows[i] = { ...rows[i], [field]: e.target.value };
+                                setDraft({ ...draft, ['risiko.rows']: rows });
+                              }}
+                              className="w-full px-2 py-1.5 bg-white border border-amber-300 rounded-lg text-slate-800 focus:outline-none focus:ring-2 focus:ring-amber-500"
+                            />
+                          </td>
+                        ))}
+                        <td className="py-2 px-3 text-center">
+                          <button
+                            type="button"
+                            title="Hapus baris"
+                            onClick={() => {
+                              const rows = [...(draft['risiko.rows'] || [])];
+                              rows.splice(i, 1);
+                              setDraft({ ...draft, ['risiko.rows']: rows });
+                            }}
+                            className="text-rose-600 hover:text-rose-800 font-bold text-sm"
+                          >
+                            ✕
+                          </button>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  disabled={(draft['risiko.rows'] || []).length >= 10}
+                  onClick={() => setDraft({ ...draft, ['risiko.rows']: [...(draft['risiko.rows'] || []), { kategori: '', dampak: '', mitigasi: '' }] })}
+                  className="inline-flex items-center gap-1.5 px-3 py-2 bg-white border border-amber-300 text-amber-800 rounded-xl text-xs font-bold disabled:opacity-50"
+                >
+                  + Tambah Baris
+                </button>
+              </div>
+              <div className="flex flex-wrap items-center gap-2 pt-1">
+                <button
+                  type="button"
+                  onClick={() => saveBab('bab13')}
+                  disabled={savingBab}
+                  className="inline-flex items-center gap-1.5 px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-bold disabled:opacity-50"
+                >
+                  <Save className="w-3.5 h-3.5" /> {savingBab ? 'Menyimpan...' : 'Simpan'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setEditingBab(null)}
+                  className="inline-flex items-center gap-1.5 px-4 py-2 bg-white border border-slate-300 text-slate-700 rounded-xl text-xs font-bold"
+                >
+                  <X className="w-3.5 h-3.5" /> Batal
+                </button>
+                <button
+                  type="button"
+                  onClick={() => resetBab('bab13')}
+                  disabled={savingBab}
+                  className="inline-flex items-center gap-1.5 px-4 py-2 bg-white border border-amber-300 text-amber-800 rounded-xl text-xs font-bold disabled:opacity-50"
+                >
+                  Kembalikan ke data sistem
+                </button>
+              </div>
+            </div>
+          ) : (
           <div className="overflow-x-auto rounded-2xl border border-slate-200 print:border-black">
             <table className="w-full text-xs text-left">
               <thead className="bg-slate-100 text-slate-900 font-bold border-b border-slate-200">
@@ -1103,47 +1620,29 @@ export function AccountabilityReportPage() {
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100 text-slate-700">
-                <tr>
-                  <td className="py-2.5 px-4 text-center font-bold">1</td>
-                  <td className="py-2.5 px-4 font-bold text-slate-900">Risiko Operasional (Ternak & Tanaman)</td>
-                  <td className="py-2.5 px-4 text-slate-600">Penyakit ternak kambing dan hama cuaca padi</td>
-                  <td className="py-2.5 px-4 font-medium text-slate-800">
-                    Vaksinasi berkala bersama dokter hewan dinas, penerapan SOP sanitasi kandang, dan asuransi pertanian.
-                  </td>
-                </tr>
-                <tr>
-                  <td className="py-2.5 px-4 text-center font-bold">2</td>
-                  <td className="py-2.5 px-4 font-bold text-slate-900">Risiko Pasar & Fluktuasi Harga</td>
-                  <td className="py-2.5 px-4 text-slate-600">Penurunan harga jual lele dan gabah panen raya</td>
-                  <td className="py-2.5 px-4 font-medium text-slate-800">
-                    Perjanjian kemitraan serap beli langsung (offtaker) dengan pedagang kuliner Pasar Desa Sukamaju.
-                  </td>
-                </tr>
-                <tr>
-                  <td className="py-2.5 px-4 text-center font-bold">3</td>
-                  <td className="py-2.5 px-4 font-bold text-slate-900">Risiko Kredit / Tunggakan Pedagang</td>
-                  <td className="py-2.5 px-4 text-slate-600">Keterlambatan pembayaran sewa tempat usaha</td>
-                  <td className="py-2.5 px-4 font-medium text-slate-800">
-                    Pemberlakuan kartu kontrol penagihan harian bertahap lunak dan pembatasan perpanjangan sewa otomatis.
-                  </td>
-                </tr>
-                <tr>
-                  <td className="py-2.5 px-4 text-center font-bold">4</td>
-                  <td className="py-2.5 px-4 font-bold text-slate-900">Risiko Tata Kelola & Kepatuhan</td>
-                  <td className="py-2.5 px-4 text-slate-600">Kelalaian pencatatan kas & selisih fisik kas</td>
-                  <td className="py-2.5 px-4 font-medium text-slate-800">
-                    Rekonsiliasi harian kas register, penutupan buku jurnal double-entry, serta audit berkala BPD/Pengawas.
-                  </td>
-                </tr>
+                {(data?.risiko?.rows || [
+                  { kategori: 'Risiko Operasional (Ternak & Tanaman)', dampak: 'Penyakit ternak kambing dan hama cuaca padi', mitigasi: 'Vaksinasi berkala bersama dokter hewan dinas, penerapan SOP sanitasi kandang, dan asuransi pertanian.' },
+                  { kategori: 'Risiko Pasar & Fluktuasi Harga', dampak: 'Penurunan harga jual lele dan gabah panen raya', mitigasi: `Perjanjian kemitraan serap beli langsung (offtaker) dengan pedagang kuliner Pasar Desa ${org?.village_name || ''}.` },
+                  { kategori: 'Risiko Kredit / Tunggakan Pedagang', dampak: 'Keterlambatan pembayaran sewa tempat usaha', mitigasi: 'Pemberlakuan kartu kontrol penagihan harian bertahap lunak dan pembatasan perpanjangan sewa otomatis.' },
+                  { kategori: 'Risiko Tata Kelola & Kepatuhan', dampak: 'Kelalaian pencatatan kas & selisih fisik kas', mitigasi: 'Rekonsiliasi harian kas register, penutupan buku jurnal double-entry, serta audit berkala BPD/Pengawas.' }
+                ]).map((row: any, i: number) => (
+                  <tr key={i}>
+                    <td className="py-2.5 px-4 text-center font-bold">{i + 1}</td>
+                    <td className="py-2.5 px-4 font-bold text-slate-900">{row.kategori}</td>
+                    <td className="py-2.5 px-4 text-slate-600">{row.dampak}</td>
+                    <td className="py-2.5 px-4 font-medium text-slate-800">{row.mitigasi}</td>
+                  </tr>
+                ))}
               </tbody>
             </table>
           </div>
+          )}
         </section>
 
         {/* 14. LEMBAR BERITA ACARA PENGESAHAN DOKUMEN RESMI (4 PILAR BUMDESA) */}
         <div className="pt-6 border-t-2 border-slate-950 print:border-black space-y-4 print-avoid-break">
           <div className="text-right text-xs text-slate-800">
-            Ditetapkan di: <strong>{org?.village_name || 'Desa Sukamaju'}</strong><br />
+            Ditetapkan di: <strong>{org?.village_name || '—'}</strong><br />
             Pada tanggal: <strong>{period?.signDateText}</strong>
           </div>
 
@@ -1165,9 +1664,9 @@ export function AccountabilityReportPage() {
 
               <div>
                 <p className="font-black text-slate-950 underline text-[11px]">
-                  {officials?.director?.name || data?.organization?.director_name || data?.organization?.leader_name || 'H. Rahmat Hidayat'}
+                  {officials?.director?.name || data?.organization?.director_name || data?.organization?.leader_name || '—'}
                 </p>
-                <p className="text-[9px] text-slate-500 font-mono">{officials?.director?.sk || data?.organization?.director_sk || 'SK Kepala Desa No. 04/2021'}</p>
+                <p className="text-[9px] text-slate-500 font-mono">{officials?.director?.sk || data?.organization?.director_sk || '—'}</p>
               </div>
             </div>
 
@@ -1182,9 +1681,9 @@ export function AccountabilityReportPage() {
 
               <div>
                 <p className="font-black text-slate-950 underline text-[11px]">
-                  {officials?.treasurer?.name || data?.organization?.treasurer_name || 'Siti Nurhaliza, S.Ak.'}
+                  {officials?.treasurer?.name || data?.organization?.treasurer_name || '—'}
                 </p>
-                <p className="text-[9px] text-slate-500 font-mono">{officials?.treasurer?.reg || data?.organization?.treasurer_reg_no || 'Register Akuntan Desa No. 8921/BUMDES/2022'}</p>
+                <p className="text-[9px] text-slate-500 font-mono">{officials?.treasurer?.reg || data?.organization?.treasurer_reg_no || '—'}</p>
               </div>
             </div>
 
@@ -1199,7 +1698,7 @@ export function AccountabilityReportPage() {
 
               <div>
                 <p className="font-black text-slate-950 underline text-[11px]">
-                  {officials?.supervisor?.name || data?.organization?.supervisor_name || 'Drs. H. Mulyono'}
+                  {officials?.supervisor?.name || data?.organization?.supervisor_name || '—'}
                 </p>
                 </div>
             </div>
@@ -1215,12 +1714,18 @@ export function AccountabilityReportPage() {
 
               <div>
                 <p className="font-black text-slate-950 underline text-[11px]">
-                  {officials?.advisor?.name || data?.organization?.advisor_name || 'H. Ahmad Supriyanto, S.Sos.'}
+                  {officials?.advisor?.name || data?.organization?.advisor_name || '—'}
                 </p>
                 
               </div>
             </div>
           </div>
+
+          {data?.documentHash && (
+            <p className="text-center text-[9px] font-mono text-slate-400 print:text-slate-600 pt-1">
+              Integritas Dokumen Digital: SAH-{data.documentHash.toUpperCase()}
+            </p>
+          )}
         </div>
       </div>
 
