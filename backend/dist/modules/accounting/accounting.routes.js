@@ -5,6 +5,7 @@ const uuid_1 = require("uuid");
 const database_1 = require("../../db/database");
 const auth_middleware_1 = require("../../middleware/auth.middleware");
 const audit_middleware_1 = require("../../middleware/audit.middleware");
+const reportUtils_1 = require("../reports/reportUtils");
 const router = (0, express_1.Router)();
 // 1. Accounting Overview Statistics
 router.get('/stats', auth_middleware_1.authMiddleware, (req, res) => {
@@ -213,6 +214,11 @@ router.get('/journals', auth_middleware_1.authMiddleware, (req, res) => {
         else
             linesByEntry.set(l.journal_entry_id, [l]);
     }
+    // Jumlah bukti transaksi (struk/kuitansi) per jurnal — untuk lencana di daftar.
+    const attCounts = database_1.query.all('SELECT journal_entry_id, COUNT(*) as c FROM journal_attachments GROUP BY journal_entry_id');
+    const attCountByEntry = new Map();
+    for (const r of attCounts)
+        attCountByEntry.set(r.journal_entry_id, Number(r.c));
     const fullEntries = entries.map(e => {
         const lines = linesByEntry.get(e.id) || [];
         const totalDebit = lines.reduce((acc, l) => acc + Number(l.debit || 0), 0);
@@ -222,6 +228,7 @@ router.get('/journals', auth_middleware_1.authMiddleware, (req, res) => {
             totalDebit,
             totalCredit,
             isBalanced: Math.abs(totalDebit - totalCredit) < 0.01,
+            attachmentCount: attCountByEntry.get(e.id) || 0,
             lines
         };
     });
@@ -341,6 +348,107 @@ router.post('/journals/:id/reverse', auth_middleware_1.authMiddleware, (0, auth_
         reversalNumber: revNumber
     });
 });
+// 5b. Bukti Transaksi — struk / kuitansi per jurnal (v1.4.3).
+//      File disimpan sebagai BLOB di database (ikut backup & restore).
+//      Batas: JPG/PNG/WebP/PDF, maks 5 MB per file, maks 5 file per jurnal.
+const ATTACHMENT_MAX_BYTES = 5 * 1024 * 1024;
+const ATTACHMENT_MAX_PER_JOURNAL = 5;
+const ATTACHMENT_ALLOWED_MIME = new Set([
+    'image/jpeg', 'image/png', 'image/webp', 'application/pdf'
+]);
+function parseAttachmentData(fileData) {
+    if (typeof fileData !== 'string' || !fileData)
+        return null;
+    let mime = '';
+    let b64 = fileData;
+    const m = fileData.match(/^data:([^;]+);base64,(.*)$/s);
+    if (m) {
+        mime = m[1].toLowerCase();
+        b64 = m[2];
+    }
+    b64 = b64.replace(/\s/g, '');
+    if (!/^[A-Za-z0-9+/=]+$/.test(b64))
+        return null;
+    try {
+        const buf = Buffer.from(b64, 'base64');
+        if (buf.length === 0)
+            return null;
+        return { mime, buf };
+    }
+    catch (_) {
+        return null;
+    }
+}
+// Daftar bukti (metadata saja, tanpa isi file).
+router.get('/journals/:id/attachments', auth_middleware_1.authMiddleware, (req, res) => {
+    const { id } = req.params;
+    const journal = database_1.query.get('SELECT id, journal_number FROM journal_entries WHERE id = ?', [id]);
+    if (!journal)
+        return res.status(404).json({ error: 'Jurnal tidak ditemukan' });
+    const rows = database_1.query.all(`SELECT id, journal_entry_id, file_name, mime_type, file_size, description, uploaded_by, created_at
+     FROM journal_attachments WHERE journal_entry_id = ? ORDER BY created_at ASC`, [id]);
+    res.json({ journalNumber: journal.journal_number, attachments: rows });
+});
+// Unggah satu bukti (body JSON berisi fileData base64, seperti unggah logo).
+router.post('/journals/:id/attachments', auth_middleware_1.authMiddleware, (0, auth_middleware_1.requireRole)('admin', 'bendahara', 'direktur'), (req, res) => {
+    const { id } = req.params;
+    const { fileName, mimeType, fileData, description } = req.body || {};
+    const journal = database_1.query.get('SELECT id, journal_number FROM journal_entries WHERE id = ?', [id]);
+    if (!journal)
+        return res.status(404).json({ error: 'Jurnal tidak ditemukan' });
+    const count = database_1.query.get('SELECT COUNT(*) as c FROM journal_attachments WHERE journal_entry_id = ?', [id])?.c || 0;
+    if (count >= ATTACHMENT_MAX_PER_JOURNAL) {
+        return res.status(400).json({ error: `Maksimal ${ATTACHMENT_MAX_PER_JOURNAL} bukti per jurnal.` });
+    }
+    const parsed = parseAttachmentData(fileData);
+    if (!parsed)
+        return res.status(400).json({ error: 'Data file tidak valid. Pilih lagi file struk/kuitansinya.' });
+    const mime = (typeof mimeType === 'string' && mimeType ? mimeType : parsed.mime).toLowerCase();
+    if (!ATTACHMENT_ALLOWED_MIME.has(mime)) {
+        return res.status(400).json({ error: 'Jenis file harus JPG, PNG, WebP, atau PDF.' });
+    }
+    if (parsed.buf.length > ATTACHMENT_MAX_BYTES) {
+        return res.status(400).json({ error: 'Ukuran file maksimal 5 MB.' });
+    }
+    const cleanName = String(fileName || 'bukti').replace(/[/\\:*?"<>|]/g, '_').slice(0, 120) || 'bukti';
+    const cleanDesc = typeof description === 'string' ? description.trim().slice(0, 200) : '';
+    const attId = (0, uuid_1.v4)();
+    database_1.query.run(`INSERT INTO journal_attachments (id, journal_entry_id, file_name, mime_type, file_size, file_data, description, uploaded_by)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?)`, [attId, id, cleanName, mime, parsed.buf.length, parsed.buf, cleanDesc || null, req.user?.fullName || null]);
+    (0, audit_middleware_1.recordAuditLog)(req.user?.id || null, 'UPLOAD_JOURNAL_ATTACHMENT', 'journal_attachments', attId, `Bukti transaksi "${cleanName}" diunggah ke jurnal ${journal.journal_number} oleh ${req.user?.fullName || ''}`);
+    res.status(201).json({
+        message: 'Bukti transaksi berhasil diunggah.',
+        attachment: {
+            id: attId, journal_entry_id: id, file_name: cleanName, mime_type: mime,
+            file_size: parsed.buf.length, description: cleanDesc || null,
+            uploaded_by: req.user?.fullName || null
+        }
+    });
+});
+// Unduh / lihat satu bukti (stream byte, bukan JSON).
+router.get('/journals/:id/attachments/:attId', auth_middleware_1.authMiddleware, (req, res) => {
+    const { id, attId } = req.params;
+    const row = database_1.query.get('SELECT file_name, mime_type, file_size, file_data FROM journal_attachments WHERE id = ? AND journal_entry_id = ?', [attId, id]);
+    if (!row)
+        return res.status(404).json({ error: 'Bukti transaksi tidak ditemukan' });
+    const safeName = String(row.file_name).replace(/[^a-zA-Z0-9._-]/g, '_');
+    res.setHeader('Content-Type', row.mime_type);
+    res.setHeader('Content-Length', String(row.file_size));
+    res.setHeader('Content-Disposition', `inline; filename="${safeName}"`);
+    // node:sqlite mengembalikan BLOB sebagai Uint8Array (bukan Buffer);
+    // Express hanya mengirim byte mentah bila berupa Buffer.
+    res.send(Buffer.from(row.file_data));
+});
+// Hapus satu bukti.
+router.delete('/journals/:id/attachments/:attId', auth_middleware_1.authMiddleware, (0, auth_middleware_1.requireRole)('admin', 'bendahara', 'direktur'), (req, res) => {
+    const { id, attId } = req.params;
+    const row = database_1.query.get('SELECT id, file_name FROM journal_attachments WHERE id = ? AND journal_entry_id = ?', [attId, id]);
+    if (!row)
+        return res.status(404).json({ error: 'Bukti transaksi tidak ditemukan' });
+    database_1.query.run('DELETE FROM journal_attachments WHERE id = ?', [attId]);
+    (0, audit_middleware_1.recordAuditLog)(req.user?.id || null, 'DELETE_JOURNAL_ATTACHMENT', 'journal_attachments', attId, `Bukti transaksi "${row.file_name}" dihapus dari jurnal oleh ${req.user?.fullName || ''}`);
+    res.json({ message: 'Bukti transaksi berhasil dihapus.' });
+});
 // 6. General Ledger (Buku Besar) with running balance and period opening balance
 router.get('/general-ledger', auth_middleware_1.authMiddleware, (req, res) => {
     const { account_id, unit_id, start_date, end_date } = req.query;
@@ -434,7 +542,7 @@ router.get('/general-ledger', auth_middleware_1.authMiddleware, (req, res) => {
         };
     }).filter(r => r.lines.length > 0 || r.openingBalance !== 0 || account_id); // tampilkan akun bermutasi atau memiliki saldo awal
     const org = database_1.query.get('SELECT * FROM organizations LIMIT 1');
-    res.json({ ledger: result, organization: org });
+    res.json({ ledger: result, organization: (0, reportUtils_1.sanitizeOrgForRole)(org, req.user?.role) }); // v1.4.5: logo + NIK/HP disensor untuk peran rendah
 });
 // 7. Trial Balance (Neraca Saldo) with period and unit filtering
 router.get('/trial-balance', auth_middleware_1.authMiddleware, (req, res) => {
@@ -536,7 +644,7 @@ router.get('/trial-balance', auth_middleware_1.authMiddleware, (req, res) => {
     }).filter(r => r.debitBalance > 0 || r.creditBalance > 0 || r.periodDebit > 0 || r.periodCredit > 0);
     const org = database_1.query.get('SELECT * FROM organizations LIMIT 1');
     res.json({
-        organization: org,
+        organization: (0, reportUtils_1.sanitizeOrgForRole)(org, req.user?.role), // v1.4.5: logo + NIK/HP disensor untuk peran rendah
         rows,
         grandDebit,
         grandCredit,
