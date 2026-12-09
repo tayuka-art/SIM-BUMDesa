@@ -110,6 +110,69 @@ try {
     db.exec("ALTER TABLE organizations ADD COLUMN supervisor_title TEXT DEFAULT 'Ketua Badan Pengawas';");
 }
 catch (_) { }
+// Auto-migration v1.4: sidik jari isi laporan untuk idempotensi pengesahan
+// dan lencana integritas dokumen (bukan angka jam).
+try {
+    db.exec('ALTER TABLE financial_reports ADD COLUMN document_hash TEXT;');
+}
+catch (_) { }
+// Auto-migration v1.4.1: pengaturan persentase alokasi SHU (satu baris).
+// Bila belum pernah diubah, laporan memakai bawaan 35/20/25/10/10.
+try {
+    db.exec(`
+    CREATE TABLE IF NOT EXISTS shu_allocation_settings (
+      id TEXT PRIMARY KEY,
+      pades_percent INTEGER NOT NULL DEFAULT 35,
+      cadangan_percent INTEGER NOT NULL DEFAULT 20,
+      pengurus_percent INTEGER NOT NULL DEFAULT 25,
+      pendidikan_percent INTEGER NOT NULL DEFAULT 10,
+      sosial_percent INTEGER NOT NULL DEFAULT 10,
+      updated_at TEXT DEFAULT (datetime('now')),
+      updated_by TEXT
+    );
+  `);
+}
+catch (_) { }
+// Auto-migration v1.4.2: override isi LPJ per periode (Bab III, V, XII, XIII).
+// Nilai di sini MENGGANTIKAN tampilan angka/teks yang dihitung sistem untuk
+// periode tersebut; jurnal & data operasional TIDAK berubah. Menghapus
+// override mengembalikan tampilan ke data sistem.
+try {
+    db.exec(`
+    CREATE TABLE IF NOT EXISTS lpj_content_overrides (
+      id TEXT PRIMARY KEY,
+      period_type TEXT NOT NULL,
+      year TEXT NOT NULL,
+      semester TEXT NOT NULL DEFAULT '1',
+      field_key TEXT NOT NULL,
+      value TEXT NOT NULL,
+      updated_at TEXT DEFAULT (datetime('now')),
+      updated_by TEXT,
+      UNIQUE(period_type, year, semester, field_key)
+    );
+  `);
+}
+catch (_) { }
+// Auto-migration v1.4.3: bukti transaksi (struk/kuitansi) per jurnal.
+// File disimpan sebagai BLOB di database agar ikut backup & restore
+// (tidak ada file terpisah yang bisa hilang saat pindah komputer).
+try {
+    db.exec(`
+    CREATE TABLE IF NOT EXISTS journal_attachments (
+      id TEXT PRIMARY KEY,
+      journal_entry_id TEXT NOT NULL REFERENCES journal_entries(id) ON DELETE CASCADE,
+      file_name TEXT NOT NULL,
+      mime_type TEXT NOT NULL,
+      file_size INTEGER NOT NULL,
+      file_data BLOB NOT NULL,
+      description TEXT,
+      uploaded_by TEXT,
+      created_at TEXT DEFAULT (datetime('now'))
+    );
+  `);
+    db.exec('CREATE INDEX IF NOT EXISTS idx_journal_attachments_entry ON journal_attachments(journal_entry_id);');
+}
+catch (_) { }
 // Ensure seed default values are populated if null or empty
 try {
     db.exec(`
