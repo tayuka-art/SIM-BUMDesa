@@ -7,7 +7,7 @@ import { recordAuditLog } from '../../middleware/audit.middleware';
 const router = Router();
 
 // 1. Download Sample Templates
-router.get('/templates/:type', (req: Request, res: Response) => {
+router.get('/templates/:type', authMiddleware, (req: Request, res: Response) => {
   const { type } = req.params;
 
   if (type === 'merchants') {
@@ -26,7 +26,7 @@ router.get('/templates/:type', (req: Request, res: Response) => {
 });
 
 // 2. Validate and Preview CSV Data (Checks for duplicates and format errors)
-router.post('/preview', authMiddleware, (req: Request, res: Response) => {
+router.post('/preview', authMiddleware, requireRole('admin', 'direktur', 'bendahara', 'petugas_pasar', 'pengelola_pangan'), (req: Request, res: Response) => {
   const { type, rows } = req.body;
   if (!Array.isArray(rows) || rows.length === 0) {
     return res.status(400).json({ error: 'Tidak ada baris data yang dikirim untuk divalidasi' });
