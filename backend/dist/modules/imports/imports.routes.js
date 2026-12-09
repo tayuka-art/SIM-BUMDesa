@@ -7,7 +7,7 @@ const auth_middleware_1 = require("../../middleware/auth.middleware");
 const audit_middleware_1 = require("../../middleware/audit.middleware");
 const router = (0, express_1.Router)();
 // 1. Download Sample Templates
-router.get('/templates/:type', (req, res) => {
+router.get('/templates/:type', auth_middleware_1.authMiddleware, (req, res) => {
     const { type } = req.params;
     if (type === 'merchants') {
         const csv = `nama_lengkap,nik,telepon,alamat,jenis_usaha\nBpk. H. Sukirno,3302191203840001,081234567890,"RT 01/RW 02 Sukamaju",sembako\nIbu Siti Aminah,3302195607900002,081398765432,"RT 03/RW 01 Sukamaju",sayur_mayur\nBpk. Taufik Hidayat,3302192109880003,085712349876,"RT 02/RW 04 Sukamaju",kuliner`;
@@ -24,7 +24,7 @@ router.get('/templates/:type', (req, res) => {
     return res.status(400).json({ error: 'Tipe template tidak dikenali' });
 });
 // 2. Validate and Preview CSV Data (Checks for duplicates and format errors)
-router.post('/preview', auth_middleware_1.authMiddleware, (req, res) => {
+router.post('/preview', auth_middleware_1.authMiddleware, (0, auth_middleware_1.requireRole)('admin', 'direktur', 'bendahara', 'petugas_pasar', 'pengelola_pangan'), (req, res) => {
     const { type, rows } = req.body;
     if (!Array.isArray(rows) || rows.length === 0) {
         return res.status(400).json({ error: 'Tidak ada baris data yang dikirim untuk divalidasi' });
