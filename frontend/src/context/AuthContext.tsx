@@ -29,17 +29,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           setUser(res.user);
         }
       } catch (err) {
-        // Fallback to default demo user if server has no session
-        try {
-          const res = await api.post('/auth/login', { username: 'direktur' });
-          if (res && res.user && res.token) {
-            localStorage.setItem('bumdesa_token', res.token);
-            setToken(res.token);
-            setUser(res.user);
-          }
-        } catch (e) {
-          console.error('Could not authenticate demo user:', e);
-        }
+        // PERBAIKAN (v1.2): TIDAK ada lagi auto-login sebagai direktur.
+        // Sebelumnya, bila /auth/me gagal, aplikasi diam-diam login sebagai
+        // 'direktur' tanpa password — itulah sebabnya halaman login tidak
+        // pernah muncul. Kini sesi yang tidak valid berarti belum login,
+        // dan penjaga route (RequireAuth) mengarahkan pengguna ke /login.
+        setUser(null);
       } finally {
         setIsLoading(false);
       }
