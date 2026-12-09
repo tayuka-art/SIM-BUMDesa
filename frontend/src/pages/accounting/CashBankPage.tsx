@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { api } from '../../services/api';
+import { InfoButton } from '../../components/common/InfoButton';
 import { formatRupiah, formatTanggal } from '../../utils/formatters';
 import {
   Wallet,
@@ -1054,7 +1055,7 @@ export function CashBankPage() {
                   <Plus className="w-5 h-5" />
                 </div>
                 <div>
-                  <h3 className="font-bold text-slate-900 text-base">Tambah / Daftarkan Akun Kas/Bank</h3>
+                  <div className="flex items-center gap-2"><h3 className="font-bold text-slate-900 text-base">Tambah / Daftarkan Akun Kas/Bank</h3><InfoButton helpKey="form-kas" /></div>
                   <p className="text-xs text-slate-500">Hubungkan akun COA ke register kas & rekening BUMDesa</p>
                 </div>
               </div>
