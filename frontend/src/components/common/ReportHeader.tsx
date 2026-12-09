@@ -48,14 +48,16 @@ export function ReportHeader({
   const logoDesa = activeOrg?.logo_desa_url || DEFAULT_LOGO_DESA;
   const logoBumdes = activeOrg?.logo_bumdes_url || DEFAULT_LOGO_BUMDES;
 
-  const regency = activeOrg?.regency_name?.toUpperCase() || 'BANYUMAS';
-  const district = activeOrg?.district_name?.toUpperCase() || 'KARANGMULYA';
-  const village = activeOrg?.village_name?.toUpperCase() || 'SUKAMAJU';
-  const orgName = activeOrg?.name?.toUpperCase() || 'MAJU BERSAMA SEJAHTERA';
-  const legalNumber = activeOrg?.legal_identity_number || 'AHU-00142.AH.02.01.TAHUN 2021';
-  const address = activeOrg?.address || 'Jl. Raya Sukamaju No. 12, Kompleks Balai Desa Sukamaju';
-  const phone = activeOrg?.phone || '0281-789012';
-  const email = activeOrg?.email || 'kontak@sukamaju.bumdes.id';
+  // Nilai default netral — tidak pernah lagi menyebut nama BUMDesa/desa
+  // contoh bila data organisasi gagal dimuat (v1.4).
+  const regency = activeOrg?.regency_name?.toUpperCase() || '—';
+  const district = activeOrg?.district_name?.toUpperCase() || '—';
+  const village = activeOrg?.village_name?.toUpperCase() || '—';
+  const orgName = activeOrg?.name?.toUpperCase() || 'BUMDESA';
+  const legalNumber = activeOrg?.legal_identity_number || '—';
+  const address = activeOrg?.address || '—';
+  const phone = activeOrg?.phone || '—';
+  const email = activeOrg?.email || '—';
 
   return (
     <div className={`report-header-wrapper text-slate-900 ${className}`}>
@@ -106,9 +108,11 @@ export function ReportHeader({
       </div>
 
       {/* 3. INFORMASI LAMPIRAN & JUDUL FORMAL LAPORAN KEUANGAN */}
-      <div className="relative pt-1 pb-3 text-center space-y-1">
-        {/* Notasi Lampiran Formal (Kanan Atas) */}
-        <div className="sm:absolute right-0 top-0 text-[10px] text-slate-500 font-mono text-right pb-1 sm:pb-0">
+      {/* v1.4: notasi lampiran mengalir normal di atas judul (bukan absolute),
+          sehingga tidak lagi menimpa judul panjang seperti pada LPJ. */}
+      <div className="pt-1 pb-3 text-center space-y-1">
+        {/* Notasi Lampiran Formal */}
+        <div className="text-[10px] text-slate-500 font-mono text-right pb-1">
           <div>{attachmentNotice || 'Lampiran Laporan Keuangan BUMDesa'}</div>
           {reportNumber && <div className="font-bold text-slate-800">No: {reportNumber}</div>}
         </div>
