@@ -1,7 +1,13 @@
+// dotenv HARUS dimuat pertama, sebelum route/middleware diimpor: modul auth
+// membaca JWT_SECRET dan DEMO_PERSONA_SWITCH saat diimpor, dan import
+// JavaScript dieksekusi sebelum baris kode lain di file ini. Tanpa ini,
+// .env belum terbaca saat middleware auth dimuat dan server akan menolak
+// jalan meski .env sudah benar. Jalankan server dari folder backend/
+// agar file backend/.env ditemukan.
+import 'dotenv/config';
 import express, { Request, Response, NextFunction } from 'express';
 import cors from 'cors';
 import path from 'path';
-import dotenv from 'dotenv';
 import { runMigrationsAndSeed } from './db/seed';
 
 import authRoutes from './modules/auth/auth.routes';
@@ -19,14 +25,29 @@ import lettersRoutes from './modules/letters/letters.routes';
 import backupRoutes from './modules/backup/backup.routes';
 import assetsRoutes from './modules/assets/assets.routes';
 
-dotenv.config();
-
 const app = express();
 const PORT = process.env.PORT || 5000;
 
 // Middleware
+// PERBAIKAN KEAMANAN: CORS tidak lagi terbuka untuk semua origin ('*').
+// Hanya origin yang terdaftar di CORS_ORIGINS (dipisah koma) yang diizinkan.
+// Default: aplikasi yang disajikan server ini sendiri + Vite dev server.
+// Contoh produksi lokal: CORS_ORIGINS=http://localhost:5000,http://localhost:5173
+const allowedOrigins = (process.env.CORS_ORIGINS || 'http://localhost:5000,http://localhost:5173')
+  .split(',')
+  .map((s) => s.trim())
+  .filter(Boolean);
+
 app.use(cors({
-  origin: '*',
+  origin: (origin, callback) => {
+    // Request tanpa header Origin (curl, Postman, server-to-server) tetap diizinkan;
+    // pembatasan origin hanya relevan untuk browser.
+    if (!origin || allowedOrigins.includes(origin)) {
+      callback(null, true);
+    } else {
+      callback(new Error(`Origin tidak diizinkan oleh CORS: ${origin}`));
+    }
+  },
   methods: ['GET', 'POST', 'PUT', 'DELETE', 'PATCH', 'OPTIONS'],
   allowedHeaders: ['Content-Type', 'Authorization']
 }));
@@ -64,13 +85,23 @@ app.use('/api/letters', lettersRoutes);
 app.use('/api/backup', backupRoutes);
 app.use('/api/assets', assetsRoutes);
 
+// Route /api yang tidak dikenal: jawab 404 JSON agar tidak hang.
+// Handler ini HARUS di atas static frontend + SPA fallback di bawah:
+// fallback lama diam saja untuk path /api (tidak mengirim respons dan
+// tidak memanggil next()), sehingga request /api yang tak dikenal hang.
+app.use('/api', (req: Request, res: Response) => {
+  res.status(404).json({ error: `Route API tidak ditemukan: ${req.method} ${req.originalUrl}` });
+});
+
 // Static frontend serving (Production & Hybrid mode)
 const frontendDist = path.resolve(__dirname, '../../frontend/dist');
 if (fs.existsSync(frontendDist)) {
   app.use(express.static(frontendDist));
-  app.get('*', (req: Request, res: Response) => {
+  app.get('*', (req: Request, res: Response, next: NextFunction) => {
     if (!req.path.startsWith('/api')) {
       res.sendFile(path.join(frontendDist, 'index.html'));
+    } else {
+      next();
     }
   });
 }
