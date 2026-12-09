@@ -1,8 +1,34 @@
+import dotenv from 'dotenv';
+import path from 'node:path';
+// Muat .env backend sedini mungkin (server.ts juga memuatnya sebagai import
+// pertama; pemanggilan ganda tidak masalah karena dotenv tidak menimpa
+// variabel yang sudah ada). Tanpa ini, modul auth yang diimpor sebelum
+// dotenv.config() tidak akan melihat JWT_SECRET.
+dotenv.config({ path: path.resolve(__dirname, '../../.env') });
+
 import { Request, Response, NextFunction } from 'express';
 import jwt from 'jsonwebtoken';
-import { query } from '../db/database';
 
-const JWT_SECRET = process.env.JWT_SECRET || 'bumdesa-sejahtera-secret-key-2026';
+// JWT_SECRET WAJIB diisi lewat environment (.env). Tidak ada nilai default:
+// secret lama yang tertulis di kode sudah bocor di repo publik, sehingga
+// siapa pun bisa memalsukan token admin bila secret default tetap dipakai.
+const JWT_SECRET: string = (() => {
+  const s = process.env.JWT_SECRET;
+  if (!s || s.length < 32) {
+    throw new Error(
+      '[SECURITY] JWT_SECRET belum diatur atau terlalu pendek (minimal 32 karakter). ' +
+      'Salin backend/.env.example menjadi backend/.env lalu isi JWT_SECRET dengan string acak, contoh: ' +
+      'node -e "console.log(require(\'crypto\').randomBytes(48).toString(\'hex\'))"'
+    );
+  }
+  if (s === 'bumdesa-sejahtera-secret-key-2026') {
+    throw new Error(
+      '[SECURITY] JWT_SECRET masih memakai nilai lama yang sudah bocor di repo publik. ' +
+      'Ganti dengan string acak baru (lihat backend/.env.example).'
+    );
+  }
+  return s;
+})();
 
 export interface AuthenticatedUser {
   id: string;
@@ -24,7 +50,7 @@ declare global {
 export function authMiddleware(req: Request, res: Response, next: NextFunction) {
   const authHeader = req.headers.authorization;
   if (!authHeader || !authHeader.startsWith('Bearer ')) {
-    // If no header, check if query token or fallback to demo user for seamless local PWA
+    // Token juga diterima lewat query (?token=...) untuk unduhan file langsung.
     const token = req.query.token as string;
     if (token) {
       try {
@@ -36,19 +62,9 @@ export function authMiddleware(req: Request, res: Response, next: NextFunction) 
       }
     }
 
-    // Default fallback to first active admin/direktur user for smooth development & offline demo
-    const defaultUser = query.get<any>(`
-      SELECT u.id, u.username, u.full_name as fullName, u.organization_id as organizationId, r.name as role, ur.business_unit_id as businessUnitId
-      FROM users u
-      LEFT JOIN user_roles ur ON ur.user_id = u.id
-      LEFT JOIN roles r ON r.id = ur.role_id
-      WHERE u.is_active = 1
-      LIMIT 1
-    `);
-    if (defaultUser) {
-      req.user = defaultUser;
-      return next();
-    }
+    // PERBAIKAN KEAMANAN: tanpa token yang valid, permintaan DITOLAK (401).
+    // Fallback lama yang otomatis memakai user admin pertama sudah dihapus:
+    // fallback itu membuat seluruh API bisa diakses siapa pun tanpa login.
     return res.status(401).json({ error: 'Otorisasi diperlukan' });
   }
 
