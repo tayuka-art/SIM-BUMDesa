@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { api } from '../../services/api';
+import { InfoButton } from '../../components/common/InfoButton';
 import { MarketCharge, Merchant } from '../../types';
 import { formatRupiah, formatTanggal, getStatusBadgeClass } from '../../utils/formatters';
 import { Receipt, Search, Plus, Filter, CheckCircle2, Printer, AlertTriangle, X } from 'lucide-react';
@@ -239,7 +240,7 @@ export function BillingPaymentPage() {
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-sm animate-in fade-in duration-200">
           <div className="bg-white rounded-2xl shadow-2xl max-w-md w-full overflow-hidden border border-slate-200">
             <div className="p-5 border-b border-slate-100 flex items-center justify-between bg-slate-50">
-              <h3 className="font-bold text-slate-900 text-sm sm:text-base">Catat Penerimaan Pembayaran</h3>
+              <div className="flex items-center gap-2"><h3 className="font-bold text-slate-900 text-sm sm:text-base">Catat Penerimaan Pembayaran</h3><InfoButton helpKey="form-bayar-tagihan" /></div>
               <button
                 onClick={() => setShowPayModal(false)}
                 className="p-1 rounded-lg text-slate-400 hover:text-slate-600"
