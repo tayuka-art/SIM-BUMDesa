@@ -1,28 +1,31 @@
 import React, { useEffect, useState } from 'react';
 import { api } from '../../services/api';
+import { InfoButton } from '../../components/common/InfoButton';
 import { Organization, BusinessUnit } from '../../types';
-import { 
-  Settings, 
-  Building2, 
-  Save, 
-  Upload, 
-  Image as ImageIcon, 
-  Trash2, 
-  Sparkles, 
-  Palette, 
-  Sun, 
-  Moon, 
-  Check, 
+import {
+  Settings,
+  Building2,
+  Save,
+  Upload,
+  Image as ImageIcon,
+  Trash2,
+  Sparkles,
+  Palette,
+  Sun,
+  Moon,
+  Check,
   FileText,
   ShieldCheck,
   Eye,
   Users,
   UserCheck,
   BadgeCheck,
-  Briefcase
+  Briefcase,
+  PieChart
 } from 'lucide-react';
 import { useToast } from '../../context/ToastContext';
 import { useTheme } from '../../context/ThemeContext';
+import { useAuth } from '../../context/AuthContext';
 import { ReportSignatures } from '../../components/common/ReportSignatures';
 
 // Default aesthetic SVG presets
@@ -81,8 +84,64 @@ export function OrganizationSettingsPage() {
   const [supervisorName, setSupervisorName] = useState('');
   const [supervisorTitle, setSupervisorTitle] = useState('Ketua Badan Pengawas');
 
+  // Alokasi SHU (v1.4.1) — persentase pembagian laba bersih, berlaku untuk
+  // LPJ (Bab IX memo + kartu PADes) dan CALK-10. Disimpan terpisah dari
+  // profil organisasi dan hanya bisa diubah admin/direktur.
+  const [shu, setShu] = useState({ pades: '35', cadangan: '20', pengurus: '25', pendidikan: '10', sosial: '10' });
+  const [shuUpdatedAt, setShuUpdatedAt] = useState<string | null>(null);
+  const [shuSaving, setShuSaving] = useState(false);
+  const [shuLoaded, setShuLoaded] = useState(false);
+
   const { success, error } = useToast();
   const { themeMode, setThemeMode, themeColor, setThemeColor, availableColors } = useTheme();
+  const { user } = useAuth();
+  const canEditShu = ['admin', 'direktur'].includes(user?.role || '');
+  const shuTotal = ['pades', 'cadangan', 'pengurus', 'pendidikan', 'sosial'].reduce(
+    (s, k) => s + (Number((shu as Record<string, string>)[k]) || 0), 0);
+  const shuValid = shuTotal === 100;
+
+  const handleSaveShu = async () => {
+    if (!shuValid) {
+      error(`Jumlah kelima persentase harus tepat 100% (saat ini ${shuTotal}%).`);
+      return;
+    }
+    setShuSaving(true);
+    try {
+      const res = await api.put('/reports/shu-allocation', {
+        pades: Number(shu.pades),
+        cadangan: Number(shu.cadangan),
+        pengurus: Number(shu.pengurus),
+        pendidikan: Number(shu.pendidikan),
+        sosial: Number(shu.sosial)
+      });
+      success(res.message || 'Pengaturan alokasi SHU berhasil disimpan.');
+      loadShu();
+    } catch (err: any) {
+      error(err.message || 'Gagal menyimpan alokasi SHU');
+    } finally {
+      setShuSaving(false);
+    }
+  };
+
+  const loadShu = async () => {
+    try {
+      const res = await api.get('/reports/shu-allocation');
+      if (res?.allocation) {
+        setShu({
+          pades: String(res.allocation.pades ?? 35),
+          cadangan: String(res.allocation.cadangan ?? 20),
+          pengurus: String(res.allocation.pengurus ?? 25),
+          pendidikan: String(res.allocation.pendidikan ?? 10),
+          sosial: String(res.allocation.sosial ?? 10)
+        });
+        setShuUpdatedAt(res.updatedAt || null);
+      }
+    } catch (err) {
+      console.error('Gagal memuat alokasi SHU', err);
+    } finally {
+      setShuLoaded(true);
+    }
+  };
 
   useEffect(() => {
     async function loadData() {
@@ -95,8 +154,7 @@ export function OrganizationSettingsPage() {
 
         if (res.organization) {
           const o = res.organization;
-          setName(o.name || '');
-          setVillageName(o.village_name || '');
+          setName(o.name || '');          setVillageName(o.village_name || '');
           setDistrictName(o.district_name || '');
           setRegencyName(o.regency_name || '');
           setProvinceName(o.province_name || 'Jawa Tengah');
@@ -138,6 +196,7 @@ export function OrganizationSettingsPage() {
       }
     }
     loadData();
+    loadShu();
   }, []);
 
   const handleFileUpload = (e: React.ChangeEvent<HTMLInputElement>, target: 'bumdes' | 'desa') => {
@@ -872,6 +931,85 @@ export function OrganizationSettingsPage() {
                 {isSaving ? 'Menyimpan...' : 'Simpan Perubahan Pengurus & Organisasi'}
               </button>
             </div>
+          </div>
+
+          {/* SECTION 4: ALOKASI SISA HASIL USAHA (SHU) — v1.4.1 */}
+          <div className="bg-white rounded-2xl border border-slate-200 shadow-sm p-6 space-y-4">
+            <div className="border-b border-slate-100 pb-3">
+              <h3 className="text-sm font-extrabold text-slate-900 flex items-center gap-2">
+                <PieChart className="w-4 h-4 text-emerald-600" />
+                Alokasi Sisa Hasil Usaha (SHU) / Laba Bersih Berjalan <InfoButton helpKey="form-shu" />
+              </h3>
+              <p className="text-xs text-slate-500 mt-0.5">
+                Persentase pembagian laba bersih sesuai AD/ART dan keputusan Musyawarah Desa.
+                Berlaku untuk LPJ (Bab IX memo usulan & kartu Setoran PADes) dan CALK-10.
+                Setelah persentase diubah, laporan yang sudah disahkan perlu disahkan ulang
+                karena isi laporannya berubah.
+              </p>
+            </div>
+
+            {shuLoaded ? (
+              <div className="space-y-3 text-xs">
+                {([
+                  ['pades', 'Pendapatan Asli Desa (PADes)'],
+                  ['cadangan', 'Cadangan Modal BUMDesa'],
+                  ['pengurus', 'Jasa Pengurus, Penasihat & Pengawas'],
+                  ['pendidikan', 'Dana Pendidikan & Pelatihan'],
+                  ['sosial', 'Dana Sosial Kemasyarakatan']
+                ] as const).map(([key, label]) => (
+                  <div key={key} className="grid grid-cols-[1fr_auto] sm:grid-cols-[1fr_140px_150px] items-center gap-3">
+                    <label className="font-semibold text-slate-700">{label}</label>
+                    <div className="flex items-center gap-1.5">
+                      <input
+                        type="number"
+                        min={0}
+                        max={100}
+                        step={1}
+                        disabled={!canEditShu}
+                        value={shu[key]}
+                        onChange={(e) => setShu({ ...shu, [key]: e.target.value })}
+                        className="w-20 px-3 py-2 bg-slate-50 border border-slate-300 rounded-xl font-bold text-right text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-500 disabled:opacity-60"
+                      />
+                      <span className="font-bold text-slate-500">%</span>
+                    </div>
+                    <span className="hidden sm:block text-slate-500 text-right">
+                      Contoh dari laba Rp 10.000.000: <strong className="text-slate-900">Rp {(10000000 * (Number(shu[key]) || 0) / 100).toLocaleString('id-ID')}</strong>
+                    </span>
+                  </div>
+                ))}
+
+                <div className={`p-3 rounded-xl border text-center font-bold ${
+                  shuValid
+                    ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
+                    : 'bg-rose-50 text-rose-800 border-rose-200'
+                }`}>
+                  Jumlah: {shuTotal}% {shuValid ? '— tepat 100%, siap disimpan.' : '— harus tepat 100% untuk bisa disimpan.'}
+                </div>
+
+                {shuUpdatedAt && (
+                  <p className="text-[10px] text-slate-400 text-right">Terakhir diubah: {shuUpdatedAt}</p>
+                )}
+
+                <div className="pt-1 flex justify-end">
+                  <button
+                    type="button"
+                    onClick={handleSaveShu}
+                    disabled={!canEditShu || !shuValid || shuSaving}
+                    className="inline-flex items-center gap-2 px-6 py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-bold transition-all shadow-sm shadow-emerald-200 disabled:opacity-50"
+                  >
+                    <Save className="w-4 h-4" />
+                    {shuSaving ? 'Menyimpan...' : 'Simpan Alokasi SHU'}
+                  </button>
+                </div>
+                {!canEditShu && (
+                  <p className="text-[11px] text-amber-700 bg-amber-50 border border-amber-200 rounded-xl px-3 py-2">
+                    Hanya admin dan direktur yang dapat mengubah alokasi SHU. Anda masuk sebagai {user?.roleDisplayName || user?.role || 'pengguna'}.
+                  </p>
+                )}
+              </div>
+            ) : (
+              <p className="text-xs text-slate-500">Memuat pengaturan alokasi SHU...</p>
+            )}
           </div>
         </div>
 
