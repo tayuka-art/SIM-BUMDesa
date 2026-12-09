@@ -1,7 +1,7 @@
 import { Router, Request, Response } from 'express';
 import { v4 as uuidv4 } from 'uuid';
 import { query } from '../../db/database';
-import { authMiddleware } from '../../middleware/auth.middleware';
+import { authMiddleware, requireRole } from '../../middleware/auth.middleware';
 import { recordAuditLog } from '../../middleware/audit.middleware';
 
 const router = Router();
@@ -39,7 +39,7 @@ router.get('/status', authMiddleware, (req: Request, res: Response) => {
 });
 
 // 2. Client Push Batch (from PWA Offline Queue)
-router.post('/push', authMiddleware, (req: Request, res: Response) => {
+router.post('/push', authMiddleware, requireRole('admin', 'direktur', 'bendahara', 'petugas_pasar', 'pengelola_pangan'), (req: Request, res: Response) => {
   const { queue } = req.body; // array of offline transactions
   if (!Array.isArray(queue) || queue.length === 0) {
     return res.status(400).json({ error: 'Antrean transaksi kosong' });
