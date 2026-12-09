@@ -1,5 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import bcrypt from 'bcryptjs';
 import { v4 as uuidv4 } from 'uuid';
 import db, { query } from './database';
 
@@ -67,6 +68,69 @@ export function runMigrationsAndSeed(force: boolean = false) {
 
   db.exec(schemaSql);
 
+  // Jaring pengaman: kolom pejabat/logo/tema organisasi wajib ada di DB
+  // hasil seed. Dulu kolom-kolom ini hanya ditambah ALTER TABLE di
+  // database.ts saat import modul — yaitu SEBELUM seed me-drop dan
+  // membuat ulang tabel dari schema.sql — sehingga DB baru hasil seed
+  // kehilangannya dan GET /api/organization sempat 500. Kolom kini
+  // sudah ada di schema.sql di atas; ALTER di bawah ini idempotent
+  // (gagal diam-diam bila kolom sudah ada) dan menjaga DB lama yang
+  // dibuat dari schema.sql versi lama.
+  const orgAlterColumns: Array<[string, string]> = [
+    ['logo_bumdes_url', 'TEXT'],
+    ['logo_desa_url', 'TEXT'],
+    ['theme_color', "TEXT DEFAULT 'emerald'"],
+    ['theme_mode', "TEXT DEFAULT 'light'"],
+    ['leader_name', "TEXT DEFAULT 'H. Rahmat Hidayat'"],
+    ['director_name', "TEXT DEFAULT 'H. Rahmat Hidayat'"],
+    ['director_title', "TEXT DEFAULT 'Direktur BUMDesa'"],
+    ['director_nik', "TEXT DEFAULT '3302151208850001'"],
+    ['director_phone', "TEXT DEFAULT '0812-3456-7890'"],
+    ['director_sk', "TEXT DEFAULT 'SK Kepala Desa No. 04/2021'"],
+    ['secretary_name', "TEXT DEFAULT 'Bambang Sutrisno, S.Kom.'"],
+    ['secretary_title', "TEXT DEFAULT 'Sekretaris BUMDesa'"],
+    ['secretary_nik', "TEXT DEFAULT '3302151406880003'"],
+    ['secretary_phone', "TEXT DEFAULT '0813-9876-5432'"],
+    ['treasurer_name', "TEXT DEFAULT 'Siti Nurhaliza, S.Ak.'"],
+    ['treasurer_title', "TEXT DEFAULT 'Bendahara / Akuntan BUMDesa'"],
+    ['treasurer_nik', "TEXT DEFAULT '3302152504920002'"],
+    ['treasurer_phone', "TEXT DEFAULT '0857-1122-3344'"],
+    ['treasurer_reg_no', "TEXT DEFAULT 'Register Akuntan Desa No. 8921/BUMDES/2022'"],
+    ['advisor_name', "TEXT DEFAULT 'H. Ahmad Supriyanto, S.Sos.'"],
+    ['advisor_title', "TEXT DEFAULT 'Penasihat (Kepala Desa)'"],
+    ['supervisor_name', "TEXT DEFAULT 'Drs. H. Mulyono'"],
+    ['supervisor_title', "TEXT DEFAULT 'Ketua Badan Pengawas'"],
+  ];
+  for (const [col, def] of orgAlterColumns) {
+    try {
+      db.exec(`ALTER TABLE organizations ADD COLUMN ${col} ${def};`);
+    } catch (_) {
+      // Kolom sudah ada — bukan error.
+    }
+  }
+
+  // PERBAIKAN KEAMANAN: migrasi password plaintext lama ke hash bcrypt.
+  // Database lama menyimpan 'bumdesa123' apa adanya di kolom password_hash.
+  // Saat server pertama kali jalan setelah perbaikan ini, setiap password
+  // yang belum berbentuk hash bcrypt langsung di-hash di tempat, tanpa
+  // mengubah password pengguna (password lama tetap berlaku, kini ter-hash).
+  try {
+    const usersWithPlainPassword = query.all<any>('SELECT id, password_hash FROM users');
+    let migrated = 0;
+    for (const u of usersWithPlainPassword) {
+      const h = String(u.password_hash || '');
+      if (h && !h.startsWith('$2a$') && !h.startsWith('$2b$') && !h.startsWith('$2y$')) {
+        query.run('UPDATE users SET password_hash = ? WHERE id = ?', [bcrypt.hashSync(h, 10), u.id]);
+        migrated++;
+      }
+    }
+    if (migrated > 0) {
+      console.log(`[Database] Migrasi keamanan: ${migrated} password plaintext diubah menjadi hash bcrypt.`);
+    }
+  } catch (err) {
+    console.error('[Database] Migrasi password gagal (login tetap memakai bcrypt):', err);
+  }
+
   // Periksa apakah data organisasi sudah ada
   const existingOrg = query.get('SELECT id FROM organizations LIMIT 1');
   if (existingOrg && !shouldForce) {
@@ -86,9 +150,9 @@ export function runMigrationsAndSeed(force: boolean = false) {
       orgId,
       'BUMDesa "Maju Bersama Sejahtera"',
       'BUMD-SKM-2021',
-      'Desa Sukamaju',
-      'Kecamatan Karangmulya',
-      'Kabupaten Banyumas',
+      'Sukamaju',
+      'Karangmulya',
+      'Banyumas',
       'Jawa Tengah',
       'AHU-00142.AH.02.01.TAHUN 2021',
       'Jl. Raya Sukamaju No. 12, Kompleks Balai Desa Sukamaju',
@@ -138,11 +202,14 @@ export function runMigrationsAndSeed(force: boolean = false) {
     ];
 
     for (const u of users) {
-      // In production use bcrypt, for portable demo pre-hashed
+      // PERBAIKAN KEAMANAN: password demo disimpan sebagai hash bcrypt,
+      // bukan plaintext. Ganti password demo segera setelah instalasi
+      // melalui menu Ganti Password (POST /api/auth/change-password).
+      const passwordHash = bcrypt.hashSync('bumdesa123', 10);
       query.run(`
         INSERT INTO users (id, organization_id, username, password_hash, full_name, email, phone)
         VALUES (?, ?, ?, ?, ?, ?, ?)
-      `, [u.id, orgId, u.username, 'bumdesa123', u.full_name, u.email, u.phone]);
+      `, [u.id, orgId, u.username, passwordHash, u.full_name, u.email, u.phone]);
 
       query.run(`
         INSERT INTO user_roles (id, user_id, role_id, business_unit_id)
