@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { api } from '../../services/api';
+import { InfoButton } from '../../components/common/InfoButton';
 import { ChartOfAccount, BusinessUnit } from '../../types';
 import { formatRupiah } from '../../utils/formatters';
 import { 
@@ -375,7 +376,7 @@ export function ChartOfAccountsPage() {
                   <Plus className="w-4 h-4" />
                 </div>
                 <div>
-                  <h3 className="font-bold text-slate-900 text-sm">Tambah Akun COA Baru</h3>
+                  <div className="flex items-center gap-2"><h3 className="font-bold text-slate-900 text-sm">Tambah Akun COA Baru</h3><InfoButton helpKey="form-coa" /></div>
                   <p className="text-[11px] text-slate-500">Bagan Akun Standar BUMDesa</p>
                 </div>
               </div>
