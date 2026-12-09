@@ -2,15 +2,19 @@ import React, { useEffect, useState } from 'react';
 import { api } from '../../services/api';
 import { Merchant } from '../../types';
 import { formatRupiah, getStatusBadgeClass } from '../../utils/formatters';
-import { Users, Plus, Search, Phone, CreditCard, AlertCircle, CheckCircle, X } from 'lucide-react';
+import { Users, Plus, Search, Phone, CreditCard, AlertCircle, CheckCircle, X, Pencil, Trash2 } from 'lucide-react';
 import { useToast } from '../../context/ToastContext';
+import { useAuth } from '../../context/AuthContext';
 import { usePagination } from '../../hooks/usePagination';
 import { Pagination } from '../../components/common/Pagination';
 
 export function MerchantList() {
+  const { hasRole } = useAuth();
+  const canManageMerchants = hasRole('admin', 'direktur', 'bendahara', 'petugas_pasar');
   const [merchants, setMerchants] = useState<Merchant[]>([]);
   const [search, setSearch] = useState('');
   const [showAddModal, setShowAddModal] = useState(false);
+  const [editingMerchantId, setEditingMerchantId] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
 
   const {
@@ -47,7 +51,37 @@ export function MerchantList() {
     loadMerchants();
   }, [search]);
 
-  const handleAddMerchant = async (e: React.FormEvent) => {
+  const resetForm = () => {
+    setFullName('');
+    setNik('');
+    setPhone('');
+    setAddress('');
+    setBusinessType('sembako');
+  };
+
+  const handleOpenAddMerchant = () => {
+    setEditingMerchantId(null);
+    resetForm();
+    setShowAddModal(true);
+  };
+
+  const handleOpenEditMerchant = (m: Merchant) => {
+    setEditingMerchantId(m.id);
+    setFullName(m.full_name);
+    setNik(m.nik || '');
+    setPhone(m.phone || '');
+    setAddress(m.address || '');
+    setBusinessType(m.business_type || 'sembako');
+    setShowAddModal(true);
+  };
+
+  const handleCloseModal = () => {
+    setShowAddModal(false);
+    setEditingMerchantId(null);
+    resetForm();
+  };
+
+  const handleSubmitMerchant = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!fullName) {
       error('Nama lengkap pedagang wajib diisi');
@@ -56,25 +90,52 @@ export function MerchantList() {
 
     setIsSubmitting(true);
     try {
-      await api.post('/market/merchants', {
-        full_name: fullName,
-        nik,
-        phone,
-        address,
-        business_type: businessType
-      });
-      success(`Pedagang ${fullName} berhasil didaftarkan`);
+      if (editingMerchantId) {
+        await api.put(`/market/merchants/${editingMerchantId}`, {
+          full_name: fullName,
+          nik,
+          phone,
+          address,
+          business_type: businessType
+        });
+        success(`Pedagang ${fullName} berhasil diperbarui`);
+      } else {
+        await api.post('/market/merchants', {
+          full_name: fullName,
+          nik,
+          phone,
+          address,
+          business_type: businessType
+        });
+        success(`Pedagang ${fullName} berhasil didaftarkan`);
+      }
       setShowAddModal(false);
+      setEditingMerchantId(null);
       // Reset form
-      setFullName('');
-      setNik('');
-      setPhone('');
-      setAddress('');
+      resetForm();
       loadMerchants();
     } catch (err: any) {
-      error(err.message || 'Gagal mendaftarkan pedagang');
+      error(err.message || 'Gagal menyimpan data pedagang');
     } finally {
       setIsSubmitting(false);
+    }
+  };
+
+  const handleDeleteMerchant = async (m: Merchant) => {
+    if (
+      !window.confirm(
+        `Apakah Anda yakin ingin menghapus pedagang "${m.full_name}" (${m.merchant_code})? Pedagang dengan okupansi aktif atau tagihan yang belum lunas tidak dapat dihapus.`
+      )
+    ) {
+      return;
+    }
+
+    try {
+      await api.delete(`/market/merchants/${m.id}`);
+      success(`Pedagang ${m.full_name} berhasil dihapus`);
+      loadMerchants();
+    } catch (err: any) {
+      error(err.message || 'Gagal menghapus pedagang');
     }
   };
 
@@ -95,7 +156,7 @@ export function MerchantList() {
         </div>
 
         <button
-          onClick={() => setShowAddModal(true)}
+          onClick={handleOpenAddMerchant}
           className="inline-flex items-center gap-2 px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-bold transition-colors shadow-sm self-start sm:self-auto"
         >
           <Plus className="w-4 h-4" />
@@ -131,6 +192,7 @@ export function MerchantList() {
                 <th className="py-3 px-4 text-center">Tempat Usaha</th>
                 <th className="py-3 px-4 text-right">Tunggakan</th>
                 <th className="py-3 px-4 text-center">Status</th>
+                {canManageMerchants && <th className="py-3 px-4 text-center">Aksi</th>}
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
@@ -163,6 +225,28 @@ export function MerchantList() {
                       {m.status.toUpperCase()}
                     </span>
                   </td>
+                  {canManageMerchants && (
+                    <td className="py-3 px-4 text-center">
+                      <div className="inline-flex items-center gap-1">
+                        <button
+                          type="button"
+                          onClick={() => handleOpenEditMerchant(m)}
+                          title={`Ubah data ${m.full_name}`}
+                          className="p-1.5 rounded-lg text-emerald-700 hover:bg-emerald-50 border border-emerald-200 transition-colors"
+                        >
+                          <Pencil className="w-3.5 h-3.5" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleDeleteMerchant(m)}
+                          title={`Hapus ${m.full_name}`}
+                          className="p-1.5 rounded-lg text-rose-700 hover:bg-rose-50 border border-rose-200 transition-colors"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                    </td>
+                  )}
                 </tr>
               ))}
             </tbody>
@@ -183,16 +267,16 @@ export function MerchantList() {
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-sm animate-in fade-in duration-200">
           <div className="bg-white rounded-2xl shadow-2xl max-w-md w-full overflow-hidden border border-slate-200">
             <div className="p-5 border-b border-slate-100 flex items-center justify-between bg-slate-50">
-              <h3 className="font-bold text-slate-900 text-sm sm:text-base">Registrasi Pedagang Baru</h3>
+              <h3 className="font-bold text-slate-900 text-sm sm:text-base">{editingMerchantId ? 'Ubah Data Pedagang' : 'Registrasi Pedagang Baru'}</h3>
               <button
-                onClick={() => setShowAddModal(false)}
+                onClick={handleCloseModal}
                 className="p-1 rounded-lg text-slate-400 hover:text-slate-600"
               >
                 <X className="w-5 h-5" />
               </button>
             </div>
 
-            <form onSubmit={handleAddMerchant} className="p-6 space-y-3.5 text-xs">
+            <form onSubmit={handleSubmitMerchant} className="p-6 space-y-3.5 text-xs">
               <div>
                 <label className="block font-semibold text-slate-700 mb-1">Nama Lengkap Pedagang *</label>
                 <input
@@ -258,7 +342,7 @@ export function MerchantList() {
               <div className="pt-3 flex gap-2 justify-end">
                 <button
                   type="button"
-                  onClick={() => setShowAddModal(false)}
+                  onClick={handleCloseModal}
                   className="px-4 py-2 text-slate-600 hover:bg-slate-100 rounded-xl font-semibold"
                 >
                   Batal
@@ -268,7 +352,7 @@ export function MerchantList() {
                   disabled={isSubmitting}
                   className="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl font-bold transition-colors disabled:opacity-50"
                 >
-                  {isSubmitting ? 'Mendaftarkan...' : 'Simpan Data Pedagang'}
+                  {isSubmitting ? 'Menyimpan...' : editingMerchantId ? 'Simpan Perubahan' : 'Simpan Data Pedagang'}
                 </button>
               </div>
             </form>
