@@ -1,7 +1,7 @@
 import { Router, Request, Response } from 'express';
 import { v4 as uuidv4 } from 'uuid';
 import { query } from '../../db/database';
-import { authMiddleware } from '../../middleware/auth.middleware';
+import { authMiddleware, requireRole } from '../../middleware/auth.middleware';
 import { recordAuditLog } from '../../middleware/audit.middleware';
 
 const router = Router();
@@ -100,7 +100,7 @@ router.get('/programs', authMiddleware, (req: Request, res: Response) => {
 });
 
 // Create Food Program Manual
-router.post('/programs', authMiddleware, (req: Request, res: Response) => {
+router.post('/programs', authMiddleware, requireRole('admin', 'direktur', 'bendahara', 'pengelola_pangan'), (req: Request, res: Response) => {
   const { name, code, program_type, description, budget_allocated, start_date, end_date, status, business_unit_id } = req.body;
 
   if (!name || !name.trim()) {
@@ -181,7 +181,7 @@ router.post('/programs', authMiddleware, (req: Request, res: Response) => {
 });
 
 // Update Food Program
-router.put('/programs/:id', authMiddleware, (req: Request, res: Response) => {
+router.put('/programs/:id', authMiddleware, requireRole('admin', 'direktur', 'bendahara', 'pengelola_pangan'), (req: Request, res: Response) => {
   const { id } = req.params;
   const { name, code, program_type, description, budget_allocated, start_date, end_date, status, business_unit_id } = req.body;
 
@@ -218,7 +218,7 @@ router.put('/programs/:id', authMiddleware, (req: Request, res: Response) => {
 });
 
 // Delete Food Program
-router.delete('/programs/:id', authMiddleware, (req: Request, res: Response) => {
+router.delete('/programs/:id', authMiddleware, requireRole('admin', 'direktur', 'bendahara', 'pengelola_pangan'), (req: Request, res: Response) => {
   const { id } = req.params;
   const existing = query.get<any>('SELECT * FROM food_programs WHERE id = ?', [id]);
   if (!existing) {
@@ -262,7 +262,7 @@ router.get('/partners', authMiddleware, (req: Request, res: Response) => {
   res.json({ partners });
 });
 
-router.post('/partners', authMiddleware, (req: Request, res: Response) => {
+router.post('/partners', authMiddleware, requireRole('admin', 'direktur', 'bendahara', 'pengelola_pangan'), (req: Request, res: Response) => {
   const { program_id, partner_name, leader_name, contact_phone, member_count, village_rt_rw, initial_capital, profit_share_bumdes_percent, notes } = req.body;
   if (!program_id || !partner_name || !leader_name) {
     return res.status(400).json({ error: 'Program, nama mitra, dan ketua kelompok wajib diisi' });
@@ -301,7 +301,7 @@ router.get('/livestock', authMiddleware, (req: Request, res: Response) => {
 });
 
 // Record Livestock Event (Pakan, Kelahiran, Kematian, Vaksin, dll)
-router.post('/livestock/events', authMiddleware, (req: Request, res: Response) => {
+router.post('/livestock/events', authMiddleware, requireRole('admin', 'direktur', 'bendahara', 'pengelola_pangan'), (req: Request, res: Response) => {
   const { batch_id, event_date, event_type, count_change, weight_kg, cost_amount, description } = req.body;
   if (!batch_id || !event_type || !description) {
     return res.status(400).json({ error: 'Batch ternak, jenis kegiatan, dan keterangan wajib diisi' });
@@ -377,7 +377,7 @@ router.get('/inventory', authMiddleware, (req: Request, res: Response) => {
   res.json({ items, movements });
 });
 
-router.post('/inventory/movement', authMiddleware, (req: Request, res: Response) => {
+router.post('/inventory/movement', authMiddleware, requireRole('admin', 'direktur', 'bendahara', 'pengelola_pangan'), (req: Request, res: Response) => {
   const { item_id, movement_date, movement_type, quantity, unit_price, notes } = req.body;
   if (!item_id || !movement_type || !quantity || quantity <= 0) {
     return res.status(400).json({ error: 'Barang, tipe mutasi, dan jumlah valid wajib diisi' });
@@ -420,7 +420,7 @@ router.get('/sales', authMiddleware, (req: Request, res: Response) => {
   res.json({ sales });
 });
 
-router.post('/sales', authMiddleware, (req: Request, res: Response) => {
+router.post('/sales', authMiddleware, requireRole('admin', 'direktur', 'bendahara', 'pengelola_pangan'), (req: Request, res: Response) => {
   const { program_id, sale_date, buyer_name, item_description, quantity, unit_price, payment_status } = req.body;
   if (!buyer_name || !item_description || !quantity || !unit_price) {
     return res.status(400).json({ error: 'Data pembeli, komoditas, kuantitas, dan harga satuan wajib diisi' });
