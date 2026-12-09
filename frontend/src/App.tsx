@@ -5,6 +5,7 @@ import { OfflineSyncProvider } from './context/OfflineSyncContext';
 import { AuthProvider } from './context/AuthContext';
 import { ThemeProvider } from './context/ThemeContext';
 import { Layout } from './components/layout/Layout';
+import { RequireAuth } from './components/auth/RequireAuth';
 
 import { Login } from './pages/Login';
 import { Dashboard } from './pages/Dashboard';
@@ -48,6 +49,7 @@ import { ApprovalsPage } from './pages/admin/ApprovalsPage';
 import { OrganizationSettingsPage } from './pages/admin/OrganizationSettingsPage';
 import { BackupPage } from './pages/admin/BackupPage';
 import { LettersListPage } from './pages/letters/LettersListPage';
+import { ChangePasswordPage } from './pages/ChangePasswordPage';
 
 export function App() {
   return (
@@ -58,8 +60,10 @@ export function App() {
             <AuthProvider>
               <Routes>
               <Route path="/login" element={<Login />} />
-              <Route path="/" element={<Layout />}>
-                <Route index element={<Dashboard />} />
+              {/* Semua halaman di dalam Layout wajib login (RequireAuth).
+                  Tanpa ini, aplikasi langsung membuka Dashboard dan
+                  halaman login tidak pernah muncul. */}
+              <Route path="/" element={<RequireAuth><Layout /></RequireAuth>}>                <Route index element={<Dashboard />} />
                 {/* Pasar */}
                 <Route path="market/map" element={<InteractiveMapPage />} />
                 <Route path="market/units" element={<MarketUnitsPage />} />
@@ -103,6 +107,7 @@ export function App() {
                 <Route path="admin/audit" element={<AuditLogsPage />} />
                 <Route path="admin/approvals" element={<ApprovalsPage />} />
                 <Route path="admin/settings" element={<OrganizationSettingsPage />} />
+                <Route path="pengaturan/ganti-password" element={<ChangePasswordPage />} />
 
                 <Route path="*" element={<Navigate to="/" replace />} />
               </Route>
