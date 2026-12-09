@@ -1,5 +1,6 @@
 import React from 'react';
 import { Organization } from '../../types';
+import { formatTanggal } from '../../utils/formatters';
 
 export interface ReportSignaturesProps {
   directorName?: string;
@@ -13,6 +14,9 @@ export interface ReportSignaturesProps {
   dateText?: string;
   org?: Organization | null;
   className?: string;
+  // v1.4: sidik jari isi laporan dari backend (SHA-256). Bila tidak diberikan,
+  // baris integritas disembunyikan — tidak ada lagi kode dari angka jam.
+  documentHash?: string;
 }
 
 export function ReportSignatures({
@@ -24,29 +28,34 @@ export function ReportSignatures({
   advisorRole,
   showAdvisor = false,
   city,
-  dateText = '31 Oktober 2026',
+  dateText,
   org,
-  className = ''
+  className = '',
+  documentHash
 }: ReportSignaturesProps) {
-  const finalDirectorName = directorName || org?.director_name || org?.leader_name || 'H. Rahmat Hidayat';
+  // Tanggal penetapan: tanggal akhir periode bila diberikan halaman,
+  // bila tidak — tanggal hari ini (tanggal penandatanganan), bukan lagi
+  // tanggal hardcoded "31 Oktober 2026".
+  const finalDateText = dateText || formatTanggal(new Date().toISOString().slice(0, 10));
+  const finalDirectorName = directorName || org?.director_name || org?.leader_name || '—';
   const finalDirectorRole = directorRole || org?.director_title || 'Direktur BUMDesa';
-  const finalDirectorSk = org?.director_sk || 'SK Kepala Desa Sukamaju No. 04/2021';
+  const finalDirectorSk = org?.director_sk || '—';
 
-  const finalTreasurerName = treasurerName || org?.treasurer_name || 'Siti Nurhaliza, S.Ak.';
+  const finalTreasurerName = treasurerName || org?.treasurer_name || '—';
   const finalTreasurerRole = treasurerRole || org?.treasurer_title || 'Bendahara / Akuntan BUMDesa';
-  const finalTreasurerReg = org?.treasurer_reg_no || 'Register Akuntan Desa No. 8921/BUMDES/2022';
+  const finalTreasurerReg = org?.treasurer_reg_no || '—';
 
-  const finalAdvisorName = advisorName || org?.advisor_name || 'H. Ahmad Supriyanto, S.Sos.';
-  const finalAdvisorRole = advisorRole || org?.advisor_title || `Penasihat (Kepala Desa ${org?.village_name || 'Sukamaju'})`;
+  const finalAdvisorName = advisorName || org?.advisor_name || '—';
+  const finalAdvisorRole = advisorRole || org?.advisor_title || `Penasihat (Kepala Desa ${org?.village_name || ''})`;
 
-  const cityName = city || org?.village_name || 'Desa Sukamaju';
+  const cityName = city || org?.village_name || '—';
 
   return (
     <div className={`pt-8 border-t-2 border-slate-900 print:border-black text-xs text-slate-800 print-avoid-break ${className}`}>
       {/* Tempat dan Titimangsa Pengesahan */}
       <div className="text-right text-[11px] text-slate-700 mb-6 font-medium">
         Ditetapkan di: <span className="font-bold">{cityName}</span><br />
-        Pada tanggal: <span className="font-bold">{dateText}</span>
+        Pada tanggal: <span className="font-bold">{finalDateText}</span>
       </div>
 
       {/* Kolom Tanda Tangan Resmi Pejabat Eksekutif BUMDesa */}
@@ -141,7 +150,9 @@ export function ReportSignatures({
         </p>
         <div className="flex flex-col sm:flex-row items-center justify-between text-[9px] text-slate-400 print:text-slate-600 pt-1">
           <span>Sistem Informasi Manajemen BUMDesa (SIM BUMDesa V1.0) • Standar PP No. 11/2021 & Permendagri</span>
-          <span className="font-mono">Integritas Dokumen Digital: SAH-BK-{Date.now().toString().slice(-8)}</span>
+          {documentHash && (
+            <span className="font-mono">Integritas Dokumen Digital: SAH-{documentHash.toUpperCase()}</span>
+          )}
         </div>
       </div>
     </div>
