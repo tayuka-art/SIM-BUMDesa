@@ -1,0 +1,22 @@
+# Dependensi & hasil build (install ulang dengan npm install)
+node_modules/
+dist/
+build/
+
+# Kredensial & konfigurasi lokal (JANGAN pernah di-commit)
+.env
+.env.local
+
+# Database live & backup (data operasional, bukan kode)
+data/
+*.db
+*.db-wal
+*.db-shm
+
+# Log
+*.log
+instal-log.txt
+
+# Sistem
+.DS_Store
+Thumbs.db
