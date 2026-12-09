@@ -17,6 +17,29 @@ CREATE TABLE IF NOT EXISTS organizations (
     logo_desa_url TEXT,
     theme_color TEXT DEFAULT 'emerald',
     theme_mode TEXT DEFAULT 'light',
+    -- Pejabat & struktur pengurus (dulu hanya ditambah lewat ALTER TABLE
+    -- di database.ts saat startup, sehingga DB baru hasil seed yang
+    -- membuat ulang tabel dari schema.sql ini kehilangan kolom-kolom ini
+    -- dan GET /api/organization sempat 500; kini jadi bagian skema).
+    leader_name TEXT DEFAULT 'H. Rahmat Hidayat',
+    director_name TEXT DEFAULT 'H. Rahmat Hidayat',
+    director_title TEXT DEFAULT 'Direktur BUMDesa',
+    director_nik TEXT DEFAULT '3302151208850001',
+    director_phone TEXT DEFAULT '0812-3456-7890',
+    director_sk TEXT DEFAULT 'SK Kepala Desa No. 04/2021',
+    secretary_name TEXT DEFAULT 'Bambang Sutrisno, S.Kom.',
+    secretary_title TEXT DEFAULT 'Sekretaris BUMDesa',
+    secretary_nik TEXT DEFAULT '3302151406880003',
+    secretary_phone TEXT DEFAULT '0813-9876-5432',
+    treasurer_name TEXT DEFAULT 'Siti Nurhaliza, S.Ak.',
+    treasurer_title TEXT DEFAULT 'Bendahara / Akuntan BUMDesa',
+    treasurer_nik TEXT DEFAULT '3302152504920002',
+    treasurer_phone TEXT DEFAULT '0857-1122-3344',
+    treasurer_reg_no TEXT DEFAULT 'Register Akuntan Desa No. 8921/BUMDES/2022',
+    advisor_name TEXT DEFAULT 'H. Ahmad Supriyanto, S.Sos.',
+    advisor_title TEXT DEFAULT 'Penasihat (Kepala Desa)',
+    supervisor_name TEXT DEFAULT 'Drs. H. Mulyono',
+    supervisor_title TEXT DEFAULT 'Ketua Badan Pengawas',
     created_at TEXT DEFAULT (datetime('now')),
     updated_at TEXT DEFAULT (datetime('now'))
 );
@@ -460,7 +483,8 @@ CREATE TABLE IF NOT EXISTS financial_reports (
     signed_by_director TEXT,
     signed_by_treasurer TEXT,
     signed_at TEXT,
-    notes TEXT
+    notes TEXT,
+    document_hash TEXT -- sidik jari SHA-256 isi laporan (v1.4, idempotensi pengesahan)
 );
 
 CREATE TABLE IF NOT EXISTS calk_notes (
@@ -482,6 +506,49 @@ CREATE TABLE IF NOT EXISTS calk_note_values (
     prev_period_val REAL DEFAULT 0,
     notes TEXT
 );
+
+-- Pengaturan persentase alokasi SHU (v1.4.1). Satu baris id 'default';
+-- bila belum ada, laporan memakai bawaan 35/20/25/10/10.
+CREATE TABLE IF NOT EXISTS shu_allocation_settings (
+    id TEXT PRIMARY KEY,
+    pades_percent INTEGER NOT NULL DEFAULT 35,
+    cadangan_percent INTEGER NOT NULL DEFAULT 20,
+    pengurus_percent INTEGER NOT NULL DEFAULT 25,
+    pendidikan_percent INTEGER NOT NULL DEFAULT 10,
+    sosial_percent INTEGER NOT NULL DEFAULT 10,
+    updated_at TEXT DEFAULT (datetime('now')),
+    updated_by TEXT
+);
+
+-- Override isi LPJ per periode (v1.4.2): Bab III, V, XII, XIII.
+-- Menggantikan TAMPILAN angka/teks LPJ untuk periode tersebut; jurnal dan
+-- data operasional tidak berubah. Hapus baris = kembali ke data sistem.
+CREATE TABLE IF NOT EXISTS lpj_content_overrides (
+    id TEXT PRIMARY KEY,
+    period_type TEXT NOT NULL,
+    year TEXT NOT NULL,
+    semester TEXT NOT NULL DEFAULT '1',
+    field_key TEXT NOT NULL,
+    value TEXT NOT NULL,
+    updated_at TEXT DEFAULT (datetime('now')),
+    updated_by TEXT,
+    UNIQUE(period_type, year, semester, field_key)
+);
+
+-- Bukti transaksi (struk/kuitansi) per jurnal (v1.4.3). File disimpan
+-- sebagai BLOB agar ikut backup & restore database.
+CREATE TABLE IF NOT EXISTS journal_attachments (
+    id TEXT PRIMARY KEY,
+    journal_entry_id TEXT NOT NULL REFERENCES journal_entries(id) ON DELETE CASCADE,
+    file_name TEXT NOT NULL,
+    mime_type TEXT NOT NULL,
+    file_size INTEGER NOT NULL,
+    file_data BLOB NOT NULL,
+    description TEXT,
+    uploaded_by TEXT,
+    created_at TEXT DEFAULT (datetime('now'))
+);
+CREATE INDEX IF NOT EXISTS idx_journal_attachments_entry ON journal_attachments(journal_entry_id);
 
 -- ==========================================
 -- MODUL 5: PENGENDALIAN, AUDIT & SINKRONISASI
