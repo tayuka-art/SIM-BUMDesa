@@ -10,7 +10,7 @@ export function OfflineBanner() {
   }
 
   return (
-    <div className={`px-4 py-2.5 text-xs sm:text-sm font-medium flex items-center justify-between border-b transition-colors ${
+    <div className={`no-print px-4 py-2.5 text-xs sm:text-sm font-medium flex items-center justify-between border-b transition-colors ${
       !isOnline 
         ? 'bg-amber-500 text-amber-950 border-amber-600' 
         : 'bg-emerald-600 text-white border-emerald-700'
