@@ -334,3 +334,236 @@ html.dark .shadow-2xl {
     color: #1e293b !important;
   }
 }
+
+/* ========================================================
+   3. PERBAIKAN CETAK: scrollbar ikut tercetak & konten terpotong
+   --------------------------------------------------------
+   Penyebab: layout memakai <main class="overflow-y-auto"> setinggi
+   viewport di dalam wrapper overflow-hidden, plus pembungkus tabel
+   overflow-x-auto dan modal max-h-[90vh]. Saat print, browser tetap
+   menganggapnya area gulir: scrollbar ikut tercetak dan isi di luar
+   viewport terpotong. Blok ini membuka semua kontainer gulir saat
+   print, sehingga seluruh dokumen mengalir halaman demi halaman
+   tanpa scrollbar. Berlaku untuk SEMUA halaman cetak (neraca, laba
+   rugi, arus kas, CALK, LPJ, buku besar, neraca saldo, kas, surat,
+   tagihan) karena semuanya dicetak lewat window.print() dari layout
+   yang sama.
+   ======================================================== */
+@media print {
+  /* Buka semua kontainer gulir: halaman mengalir, bukan menggulir */
+  html, body, #root {
+    height: auto !important;
+    min-height: 0 !important;
+    max-height: none !important;
+    overflow: visible !important;
+  }
+
+  main,
+  .overflow-hidden, .overflow-auto, .overflow-scroll,
+  .overflow-x-auto, .overflow-y-auto,
+  .flex-1, .min-h-screen, .h-screen,
+  [class*="max-h-"] {
+    height: auto !important;
+    min-height: 0 !important;
+    max-height: none !important;
+    overflow: visible !important;
+  }
+
+  /* Hilangkan scrollbar di mana pun ia masih dirender */
+  *::-webkit-scrollbar {
+    display: none !important;
+    width: 0 !important;
+    height: 0 !important;
+  }
+  * {
+    scrollbar-width: none !important;
+    -ms-overflow-style: none !important;
+  }
+
+  /* Sembunyikan overlay: toast, modal, banner offline, menu mengambang.
+     Elemen fixed diulang di setiap halaman cetak bila tidak disembunyikan. */
+  [class~="fixed"] {
+    display: none !important;
+  }
+  [class~="sticky"] {
+    position: static !important;
+  }
+
+  /* Bayangan dan sudut membulat tidak perlu di kertas */
+  * {
+    box-shadow: none !important;
+    text-shadow: none !important;
+  }
+
+  /* Tabel panjang boleh lanjut ke halaman berikut; hanya baris yang
+     dijaga utuh (aturan lama `table { break-inside: avoid }` membuat
+     tabel panjang seperti Buku Besar tersendat paginasinya). */
+  table {
+    page-break-inside: auto !important;
+    break-inside: auto !important;
+  }
+  tr, td, th {
+    page-break-inside: avoid !important;
+    break-inside: avoid !important;
+  }
+
+  /* Paksa mode terang saat cetak: mode gelap aplikasi membuat
+     kertas hitam dan boros tinta bila tidak direset. */
+  html.dark body,
+  html.dark main {
+    background: #ffffff !important;
+    color: #0f172a !important;
+  }
+  html.dark .bg-white,
+  html.dark .bg-slate-50,
+  html.dark .bg-slate-100,
+  html.dark .bg-slate-800,
+  html.dark .bg-slate-900 {
+    background: #ffffff !important;
+    color: #0f172a !important;
+    border-color: #cbd5e1 !important;
+  }
+  html.dark .text-white,
+  html.dark .text-slate-100,
+  html.dark .text-slate-200,
+  html.dark .text-slate-300,
+  html.dark .text-slate-400 {
+    color: #0f172a !important;
+  }
+  html.dark .text-slate-500,
+  html.dark .text-slate-600,
+  html.dark .text-slate-700 {
+    color: #334155 !important;
+  }
+
+  img {
+    max-width: 100% !important;
+  }
+}
+
+/* ========================================================
+   4. PERBAIKAN CETAK v1.3: tabel laporan rapi seperti
+   naskah resmi (grid penuh, header berulang, footer tidak
+   berulang, kartu akun mengalir antar halaman)
+   --------------------------------------------------------
+   Masalah yang terlihat di hasil cetak v1.1/v1.2:
+   - Tabel hanya punya garis pemisah baris yang sangat tipis
+     (divide-slate-100) tanpa garis vertikal dan tanpa bingkai
+     luar, sehingga terlihat seperti daftar biasa, bukan tabel
+     buku besar formal.
+   - Kolom URAIAN terlalu sempit (layout otomatis), deskripsi
+     terlipat 3-4 baris dan halaman membengkak (69 halaman
+     untuk buku besar setahun).
+   - <tfoot> "Total Mutasi" ikut tercetak di setiap potongan
+     halaman karena display: table-footer-group, padahal akun
+     masih berlanjut di halaman berikut.
+   - Kartu akun memakai break-inside: avoid sehingga akun yang
+     tidak muat di sisa halaman meninggalkan ruang kosong besar.
+   Aturan di bawah berlaku untuk SEMUA halaman laporan (buku
+   besar, neraca saldo, neraca, laba rugi, arus kas, LPJ, CALK,
+   kas, surat, tagihan) karena semuanya memakai wadah
+   .print-clean dan window.print() yang sama.
+   ======================================================== */
+@media print {
+  /* --- Grid tabel formal: bingkai luar tebal, sel bergaris --- */
+  .print-clean table {
+    table-layout: fixed;
+    border-collapse: collapse !important;
+    border: 1.5px solid #334155 !important;
+    width: 100% !important;
+  }
+  .print-clean table th,
+  .print-clean table td {
+    border: 1px solid #94a3b8 !important;
+    padding: 5px 6px !important;
+    vertical-align: top;
+  }
+  .print-clean table thead th {
+    background: #e2e8f0 !important;
+    color: #0f172a !important;
+    font-size: 10px !important;
+    font-weight: 700 !important;
+    text-transform: uppercase;
+    letter-spacing: 0.02em;
+    vertical-align: middle;
+  }
+  .print-clean table tbody td {
+    font-size: 11.5px !important;
+  }
+  /* Angka uang tidak boleh terpotong di tepi sel: ukuran sedikit
+     lebih kecil dan tanpa putus baris di tengah angka. */
+  .print-clean table td.font-mono {
+    font-size: 11px !important;
+    white-space: nowrap !important;
+  }
+  .print-clean table tfoot td {
+    border-top: 1.5px solid #334155 !important;
+    background: #f8fafc !important;
+    font-weight: 700 !important;
+  }
+  /* Lencana kecil (DIBALIK/PEMBALIK) di samping nomor jurnal:
+     perkecil saat cetak supaya muat dan tidak menimpa kolom sebelah. */
+  .print-clean table td .rounded {
+    font-size: 8px !important;
+    padding: 1px 4px !important;
+  }
+
+  /* --- Header tabel diulang tiap halaman, footer HANYA di akhir --- */
+  .print-clean table thead {
+    display: table-header-group !important;
+  }
+  .print-clean table tfoot {
+    display: table-row-group !important;
+  }
+  .print-clean table {
+    page-break-inside: auto !important;
+    break-inside: auto !important;
+  }
+
+  /* --- Kartu akun buku besar: sudut siku, bingkai tegas, boleh
+         mengalir ke halaman berikut; kepala kartu tidak boleh
+         tertinggal sendirian di bawah halaman --- */
+  .print-ledger-list > * + * {
+    margin-top: 12px !important;
+  }
+  .ledger-card {
+    break-inside: auto !important;
+    page-break-inside: auto !important;
+    border-radius: 0 !important;
+    border: 1.5px solid #1e293b !important;
+  }
+  .ledger-card-head {
+    break-after: avoid !important;
+    page-break-after: avoid !important;
+    background: #f8fafc !important;
+    border-bottom: 1.5px solid #334155 !important;
+  }
+
+  /* --- Kop laporan: rapatkan sedikit supaya isi muat lebih banyak --- */
+  .report-header-wrapper .flex.items-center.justify-between {
+    padding-bottom: 8px !important;
+  }
+  /* Judul kop dan baris legal harus muat satu baris seperti naskah
+     referensi: huruf judul sedikit lebih kecil, logo sedikit lebih
+     ramping, baris nomor hukum 10px. */
+  .report-header-wrapper h2 {
+    font-size: 15px !important;
+  }
+  .report-header-wrapper .flex-shrink-0.w-20 {
+    width: 72px !important;
+    height: 72px !important;
+  }
+  .report-header-wrapper .flex-shrink-0.w-20 img {
+    width: 60px !important;
+    height: 60px !important;
+  }
+  .report-header-wrapper p.text-\[10px\] {
+    font-size: 10px !important;
+  }
+
+  /* --- Margin halaman: sisi 12mm supaya kolom angka muat --- */
+  @page {
+    size: A4 portrait;
+    margin: 12mm 12mm 14mm 12mm;
+  }
+}
