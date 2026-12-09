@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { api } from '../../services/api';
+import { InfoButton } from '../../components/common/InfoButton';
 import { JournalEntry, ChartOfAccount, BusinessUnit, JournalTemplate } from '../../types';
 import { formatRupiah, formatTanggal, getStatusBadgeClass } from '../../utils/formatters';
 import { 
@@ -19,9 +20,14 @@ import {
   ChevronUp, 
   Calendar,
   Pencil,
-  Settings
+  Settings,
+  Paperclip,
+  Upload,
+  FileText,
+  Eye
 } from 'lucide-react';
 import { useToast } from '../../context/ToastContext';
+import { useAuth } from '../../context/AuthContext';
 import { usePagination } from '../../hooks/usePagination';
 import { Pagination } from '../../components/common/Pagination';
 
@@ -84,6 +90,107 @@ export function JournalEntriesPage() {
   const [isSubmittingTemplateEdit, setIsSubmittingTemplateEdit] = useState(false);
 
   const { success, error } = useToast();
+  const { user } = useAuth();
+
+  // Bukti transaksi (struk/kuitansi) — v1.4.3
+  const ATTACH_ALLOWED = ['image/jpeg', 'image/png', 'image/webp', 'application/pdf'];
+  const ATTACH_MAX_BYTES = 5 * 1024 * 1024;
+  const ATTACH_MAX_PER_JOURNAL = 5;
+  const canUploadProof = ['admin', 'bendahara', 'direktur'].includes(user?.role || '');
+  const canDeleteProof = ['admin', 'bendahara', 'direktur'].includes(user?.role || '');
+  type PendingAttachment = { key: string; file: File; dataUrl: string; description: string };
+  const [pendingAttachments, setPendingAttachments] = useState<PendingAttachment[]>([]);
+  const [attachmentsByJournal, setAttachmentsByJournal] = useState<Record<string, any[]>>({});
+  const [thumbUrls, setThumbUrls] = useState<Record<string, string>>({});
+  const [detailUploadFile, setDetailUploadFile] = useState<File | null>(null);
+  const [detailUploadDesc, setDetailUploadDesc] = useState('');
+  const [detailUploadingId, setDetailUploadingId] = useState<string | null>(null);
+  const [previewAtt, setPreviewAtt] = useState<{ journalId: string; att: any; url: string } | null>(null);
+
+  const readFileAsDataUrl = (file: File) =>
+    new Promise<string>((resolve, reject) => {
+      const r = new FileReader();
+      r.onload = () => resolve(r.result as string);
+      r.onerror = () => reject(new Error('Gagal membaca file'));
+      r.readAsDataURL(file);
+    });
+
+  const formatFileSize = (bytes: number) =>
+    bytes >= 1024 * 1024 ? `${(bytes / (1024 * 1024)).toFixed(1)} MB` : `${Math.max(1, Math.round(bytes / 1024))} KB`;
+
+  const fetchAttachmentBlob = async (journalId: string, attId: string) => {
+    const token = localStorage.getItem('bumdesa_token');
+    const res = await fetch(`/api/accounting/journals/${journalId}/attachments/${attId}`, {
+      headers: token ? { Authorization: `Bearer ${token}` } : {}
+    });
+    if (!res.ok) throw new Error('Gagal memuat bukti transaksi');
+    return await res.blob();
+  };
+
+  const loadAttachments = async (journalId: string) => {
+    try {
+      const res = await api.get(`/accounting/journals/${journalId}/attachments`);
+      const list = res.attachments || [];
+      setAttachmentsByJournal((p) => ({ ...p, [journalId]: list }));
+      for (const att of list) {
+        if (att.mime_type && att.mime_type.startsWith('image/') && !thumbUrls[att.id]) {
+          try {
+            const blob = await fetchAttachmentBlob(journalId, att.id);
+            const url = URL.createObjectURL(blob);
+            setThumbUrls((p) => ({ ...p, [att.id]: url }));
+          } catch (_) { /* pratinjau gagal: tetap tampil sebagai file */ }
+        }
+      }
+    } catch (_) { /* abaikan: bukti bersifat pelengkap */ }
+  };
+
+  const handlePreviewAttachment = async (journalId: string, att: any) => {
+    try {
+      const url = thumbUrls[att.id] || URL.createObjectURL(await fetchAttachmentBlob(journalId, att.id));
+      if (att.mime_type === 'application/pdf') {
+        window.open(url, '_blank');
+      } else {
+        setPreviewAtt({ journalId, att, url });
+      }
+    } catch (err: any) {
+      error(err.message || 'Gagal membuka bukti transaksi');
+    }
+  };
+
+  const handleDeleteAttachment = async (journalId: string, att: any) => {
+    if (!window.confirm(`Hapus bukti "${att.file_name}" dari jurnal ini?`)) return;
+    try {
+      await api.delete(`/accounting/journals/${journalId}/attachments/${att.id}`);
+      success('Bukti transaksi berhasil dihapus.');
+      loadAttachments(journalId);
+      loadData();
+    } catch (err: any) {
+      error(err.message || 'Gagal menghapus bukti transaksi');
+    }
+  };
+
+  const handleDetailUpload = async (journalId: string) => {
+    if (!detailUploadFile) return;
+    setDetailUploadingId(journalId);
+    try {
+      const dataUrl = await readFileAsDataUrl(detailUploadFile);
+      await api.post(`/accounting/journals/${journalId}/attachments`, {
+        fileName: detailUploadFile.name,
+        mimeType: detailUploadFile.type,
+        fileData: dataUrl,
+        description: detailUploadDesc
+      });
+      success('Bukti transaksi berhasil diunggah.');
+      setDetailUploadFile(null);
+      setDetailUploadDesc('');
+      loadAttachments(journalId);
+      loadData();
+    } catch (err: any) {
+      error(err.message || 'Gagal mengunggah bukti transaksi');
+    } finally {
+      setDetailUploadingId(null);
+    }
+  };
 
   const toggleExpand = (id: string) => {
     setExpandedJournalIds((prev) => {
@@ -92,6 +199,7 @@ export function JournalEntriesPage() {
         next.delete(id);
       } else {
         next.add(id);
+        if (!attachmentsByJournal[id]) loadAttachments(id);
       }
       return next;
     });
@@ -99,6 +207,7 @@ export function JournalEntriesPage() {
 
   const handleExpandAll = () => {
     setExpandedJournalIds(new Set(filteredJournals.map((j) => j.id)));
+    filteredJournals.forEach((j) => { if (!attachmentsByJournal[j.id]) loadAttachments(j.id); });
   };
 
   const handleCollapseAll = () => {
@@ -418,9 +527,30 @@ export function JournalEntriesPage() {
         lines,
         idempotency_key: `ju-${Date.now()}`
       });
-      success(`Jurnal ${res.journalNumber} berhasil diposting seimbang!`);
+      // Unggah bukti transaksi yang dipilih saat isi jurnal (opsional).
+      let failedProofs = 0;
+      for (const p of pendingAttachments) {
+        try {
+          await api.post(`/accounting/journals/${res.journalId}/attachments`, {
+            fileName: p.file.name,
+            mimeType: p.file.type,
+            fileData: p.dataUrl,
+            description: p.description
+          });
+        } catch (_) {
+          failedProofs++;
+        }
+      }
+      if (pendingAttachments.length > 0 && failedProofs === 0) {
+        success(`Jurnal ${res.journalNumber} berhasil diposting seimbang! ${pendingAttachments.length} bukti transaksi ikut tersimpan.`);
+      } else if (failedProofs > 0) {
+        success(`Jurnal ${res.journalNumber} berhasil diposting, tetapi ${failedProofs} bukti gagal diunggah. Bukti bisa ditambahkan lagi dari detil jurnal.`);
+      } else {
+        success(`Jurnal ${res.journalNumber} berhasil diposting seimbang!`);
+      }
       setShowAddModal(false);
       setDescription('');
+      setPendingAttachments([]);
       setLines([
         { account_id: '', description: '', debit: 0, credit: 0 },
         { account_id: '', description: '', debit: 0, credit: 0 }
@@ -658,6 +788,11 @@ export function JournalEntriesPage() {
                     <span className="shrink-0 text-[11px] text-slate-500 bg-slate-100 px-2 py-0.5 rounded-md font-mono">
                       {j.lines?.length || 0} akun
                     </span>
+                    {(j.attachmentCount || 0) > 0 && (
+                      <span className="shrink-0 text-[11px] text-amber-700 bg-amber-50 border border-amber-200 px-2 py-0.5 rounded-md font-semibold inline-flex items-center gap-1">
+                        <Paperclip className="w-3 h-3" /> {j.attachmentCount} bukti
+                      </span>
+                    )}
                   </div>
                 </div>
 
@@ -732,6 +867,105 @@ export function JournalEntriesPage() {
                       </table>
                     </div>
 
+                    {/* Bukti Transaksi (Struk / Kuitansi) */}
+                    <div className="rounded-xl border border-slate-200 bg-white shadow-2xs p-3 space-y-3">
+                      <div className="flex items-center gap-2 text-xs">
+                        <Paperclip className="w-4 h-4 text-slate-500" />
+                        <span className="font-bold text-slate-700">Bukti Transaksi (Struk / Kuitansi)</span>
+                        <span className="text-[11px] text-slate-500">
+                          {(attachmentsByJournal[j.id] || []).length} file
+                        </span>
+                      </div>
+
+                      {(attachmentsByJournal[j.id] || []).length > 0 ? (
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                          {attachmentsByJournal[j.id].map((att) => (
+                            <div key={att.id} className="flex items-start gap-2 p-2 bg-slate-50 rounded-xl border border-slate-200">
+                              {att.mime_type?.startsWith('image/') && thumbUrls[att.id] ? (
+                                <img src={thumbUrls[att.id]} alt={att.file_name} className="w-14 h-14 object-cover rounded-lg border border-slate-200 shrink-0" />
+                              ) : (
+                                <div className="w-14 h-14 rounded-lg bg-rose-50 border border-rose-200 flex items-center justify-center shrink-0">
+                                  <FileText className="w-6 h-6 text-rose-600" />
+                                </div>
+                              )}
+                              <div className="flex-1 min-w-0">
+                                <p className="font-semibold text-slate-800 truncate text-xs">{att.file_name}</p>
+                                <p className="text-[11px] text-slate-500">
+                                  {formatFileSize(att.file_size)}
+                                  {att.uploaded_by ? ` • ${att.uploaded_by}` : ''}
+                                </p>
+                                {att.description && (
+                                  <p className="text-[11px] text-slate-600 italic truncate">{att.description}</p>
+                                )}
+                                <div className="flex items-center gap-2 mt-1">
+                                  <button
+                                    type="button"
+                                    onClick={(e) => { e.stopPropagation(); handlePreviewAttachment(j.id, att); }}
+                                    className="inline-flex items-center gap-1 text-[11px] font-bold text-blue-700 hover:underline"
+                                  >
+                                    <Eye className="w-3.5 h-3.5" /> Lihat
+                                  </button>
+                                  {canDeleteProof && (
+                                    <button
+                                      type="button"
+                                      onClick={(e) => { e.stopPropagation(); handleDeleteAttachment(j.id, att); }}
+                                      className="inline-flex items-center gap-1 text-[11px] font-bold text-rose-600 hover:underline"
+                                    >
+                                      <Trash2 className="w-3.5 h-3.5" /> Hapus
+                                    </button>
+                                  )}
+                                </div>
+                              </div>
+                            </div>
+                          ))}
+                        </div>
+                      ) : (
+                        <p className="text-[11px] text-slate-500">Belum ada bukti transaksi untuk jurnal ini.</p>
+                      )}
+
+                      {canUploadProof && (attachmentsByJournal[j.id] || []).length < ATTACH_MAX_PER_JOURNAL && (
+                        <div className="flex flex-col sm:flex-row gap-2 items-stretch sm:items-center pt-1 border-t border-slate-100">
+                          <label className="inline-flex items-center justify-center gap-1.5 px-3 py-2 bg-white border border-slate-300 hover:bg-slate-100 rounded-xl text-xs font-bold text-slate-700 cursor-pointer transition-colors shrink-0">
+                            <Upload className="w-4 h-4 text-slate-500" />
+                            {detailUploadFile ? detailUploadFile.name : 'Pilih File Bukti'}
+                            <input
+                              type="file"
+                              accept="image/jpeg,image/png,image/webp,application/pdf"
+                              className="hidden"
+                              onChange={(e) => {
+                                const f = e.target.files?.[0];
+                                e.target.value = '';
+                                if (!f) return;
+                                if (!ATTACH_ALLOWED.includes(f.type)) { error('Jenis file harus JPG, PNG, WebP, atau PDF.'); return; }
+                                if (f.size > ATTACH_MAX_BYTES) { error('Ukuran file maksimal 5 MB.'); return; }
+                                setDetailUploadFile(f);
+                              }}
+                            />
+                          </label>
+                          <input
+                            type="text"
+                            placeholder="Keterangan bukti (opsional)"
+                            value={detailUploadDesc}
+                            onChange={(e) => setDetailUploadDesc(e.target.value)}
+                            className="flex-1 px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-medium"
+                          />
+                          <button
+                            type="button"
+                            disabled={!detailUploadFile || detailUploadingId === j.id}
+                            onClick={(e) => { e.stopPropagation(); handleDetailUpload(j.id); }}
+                            className="px-3.5 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-xs font-bold disabled:opacity-40 shrink-0"
+                          >
+                            {detailUploadingId === j.id ? 'Mengunggah...' : 'Unggah Bukti'}
+                          </button>
+                        </div>
+                      )}
+                      {canUploadProof && (attachmentsByJournal[j.id] || []).length >= ATTACH_MAX_PER_JOURNAL && (
+                        <p className="text-[11px] text-amber-700 pt-1 border-t border-slate-100">
+                          Sudah mencapai batas {ATTACH_MAX_PER_JOURNAL} bukti per jurnal.
+                        </p>
+                      )}
+                    </div>
+
                     <div className="flex justify-end pt-1">
                       <button
                         type="button"
@@ -769,7 +1003,7 @@ export function JournalEntriesPage() {
           <div className="bg-white rounded-2xl shadow-2xl max-w-2xl w-full overflow-hidden border border-slate-200">
             <div className="p-5 border-b border-slate-100 flex items-center justify-between bg-slate-50">
               <div>
-                <h3 className="font-bold text-slate-900 text-sm sm:text-base">Pencatatan Jurnal Umum Baru</h3>
+                <div className="flex items-center gap-2"><h3 className="font-bold text-slate-900 text-sm sm:text-base">Pencatatan Jurnal Umum Baru</h3><InfoButton helpKey="form-jurnal" /></div>
                 <p className="text-[11px] text-slate-500">Prinsip Berpasangan: Total Debit harus sama dengan Total Kredit</p>
               </div>
               <button onClick={() => setShowAddModal(false)}><X className="w-5 h-5 text-slate-400" /></button>
@@ -965,6 +1199,87 @@ export function JournalEntriesPage() {
                     </>
                   )}
                 </div>
+              </div>
+
+              {/* Bukti Transaksi (Struk / Kuitansi) — opsional, saat isi jurnal */}
+              <div className="p-4 rounded-xl border border-slate-200 bg-slate-50/60 space-y-3">
+                <div className="flex items-center gap-2">
+                  <Paperclip className="w-4 h-4 text-slate-500" />
+                  <h4 className="font-bold text-slate-800">Bukti Transaksi (Struk / Kuitansi)</h4>
+                  <span className="text-[10px] bg-slate-200 text-slate-600 font-bold px-2 py-0.5 rounded-full">Opsional</span>
+                </div>
+                <p className="text-[11px] text-slate-500 leading-relaxed">
+                  Foto atau pindai struk/kuitansi transaksi ini. Bukti tersimpan bersama jurnal dan bisa dilihat
+                  lagi dari detil jurnal. Maks. {ATTACH_MAX_PER_JOURNAL} file, masing-masing maks. 5 MB (JPG, PNG, WebP, atau PDF).
+                </p>
+                <label className="inline-flex items-center gap-1.5 px-3.5 py-2 bg-white border border-slate-300 hover:bg-slate-100 rounded-xl text-xs font-bold text-slate-700 cursor-pointer transition-colors">
+                  <Upload className="w-4 h-4 text-slate-500" />
+                  Pilih File Bukti
+                  <input
+                    type="file"
+                    multiple
+                    accept="image/jpeg,image/png,image/webp,application/pdf"
+                    className="hidden"
+                    onChange={async (e) => {
+                      const files = Array.from(e.target.files || []);
+                      e.target.value = '';
+                      const room = ATTACH_MAX_PER_JOURNAL - pendingAttachments.length;
+                      if (files.length > room) {
+                        error(`Maksimal ${ATTACH_MAX_PER_JOURNAL} bukti per jurnal.`);
+                      }
+                      for (const f of files.slice(0, Math.max(0, room))) {
+                        if (!ATTACH_ALLOWED.includes(f.type)) {
+                          error(`"${f.name}" bukan JPG/PNG/WebP/PDF.`);
+                          continue;
+                        }
+                        if (f.size > ATTACH_MAX_BYTES) {
+                          error(`"${f.name}" lebih dari 5 MB.`);
+                          continue;
+                        }
+                        try {
+                          const dataUrl = await readFileAsDataUrl(f);
+                          setPendingAttachments((p) => [...p, { key: `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`, file: f, dataUrl, description: '' }]);
+                        } catch (_) {
+                          error(`Gagal membaca "${f.name}".`);
+                        }
+                      }
+                    }}
+                  />
+                </label>
+                {pendingAttachments.length > 0 && (
+                  <div className="space-y-2">
+                    {pendingAttachments.map((p) => (
+                      <div key={p.key} className="flex items-start gap-2 p-2 bg-white rounded-xl border border-slate-200">
+                        {p.file.type.startsWith('image/') ? (
+                          <img src={p.dataUrl} alt={p.file.name} className="w-12 h-12 object-cover rounded-lg border border-slate-200 shrink-0" />
+                        ) : (
+                          <div className="w-12 h-12 rounded-lg bg-rose-50 border border-rose-200 flex items-center justify-center shrink-0">
+                            <FileText className="w-5 h-5 text-rose-600" />
+                          </div>
+                        )}
+                        <div className="flex-1 min-w-0">
+                          <p className="font-semibold text-slate-800 truncate">{p.file.name}</p>
+                          <p className="text-[11px] text-slate-500">{formatFileSize(p.file.size)}</p>
+                          <input
+                            type="text"
+                            placeholder="Keterangan bukti (opsional, mis. Kuitansi pembelian pakan)"
+                            value={p.description}
+                            onChange={(e) => setPendingAttachments((arr) => arr.map((x) => x.key === p.key ? { ...x, description: e.target.value } : x))}
+                            className="mt-1 w-full px-2 py-1 bg-slate-50 border border-slate-200 rounded-lg text-[11px] font-medium"
+                          />
+                        </div>
+                        <button
+                          type="button"
+                          title="Hapus file ini"
+                          onClick={() => setPendingAttachments((arr) => arr.filter((x) => x.key !== p.key))}
+                          className="p-1 text-slate-400 hover:text-rose-600 shrink-0"
+                        >
+                          <Trash2 className="w-4 h-4" />
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                )}
               </div>
 
               <div className="pt-3 border-t border-slate-100 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
@@ -1540,6 +1855,32 @@ export function JournalEntriesPage() {
                 </button>
               </div>
             </form>
+          </div>
+        </div>
+      )}
+      {/* Pratinjau Bukti Transaksi (gambar) */}
+      {previewAtt && (
+        <div
+          className="fixed inset-0 z-[70] flex items-center justify-center p-4 bg-slate-900/80 backdrop-blur-sm animate-in fade-in duration-200"
+          onClick={() => setPreviewAtt(null)}
+        >
+          <div
+            className="bg-white rounded-2xl shadow-2xl max-w-3xl w-full overflow-hidden border border-slate-200"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="p-4 border-b border-slate-100 flex items-center justify-between bg-slate-50">
+              <div className="min-w-0">
+                <h3 className="font-bold text-slate-900 text-sm truncate">{previewAtt.att.file_name}</h3>
+                <p className="text-[11px] text-slate-500">
+                  {formatFileSize(previewAtt.att.file_size)}
+                  {previewAtt.att.description ? ` • ${previewAtt.att.description}` : ''}
+                </p>
+              </div>
+              <button onClick={() => setPreviewAtt(null)}><X className="w-5 h-5 text-slate-400" /></button>
+            </div>
+            <div className="p-4 bg-slate-100 flex justify-center max-h-[75vh] overflow-auto">
+              <img src={previewAtt.url} alt={previewAtt.att.file_name} className="max-w-full rounded-lg shadow" />
+            </div>
           </div>
         </div>
       )}
