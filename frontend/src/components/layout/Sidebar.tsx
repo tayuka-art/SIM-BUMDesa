@@ -1,5 +1,6 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import { NavLink } from 'react-router-dom';
+import { api } from '../../services/api';
 import { 
   LayoutDashboard, 
   Store, 
@@ -16,6 +17,7 @@ import {
   CheckSquare, 
   ShieldAlert, 
   Settings,
+  KeyRound,
   Scale,
   Wallet,
   PieChart,
@@ -30,6 +32,15 @@ import { useAuth } from '../../context/AuthContext';
 
 export function Sidebar({ onClose }: { onClose?: () => void }) {
   const { user } = useAuth();
+  // Nama desa diambil dari data organisasi (v1.4) — bukan lagi hardcoded
+  // "Sukamaju" yang salah untuk BUMDesa ini.
+  const [villageName, setVillageName] = useState<string | null>(null);
+
+  useEffect(() => {
+    api.get('/organization').then((res) => {
+      if (res?.organization?.village_name) setVillageName(res.organization.village_name);
+    }).catch(() => {});
+  }, []);
 
   const navGroups = [
     {
@@ -95,7 +106,8 @@ export function Sidebar({ onClose }: { onClose?: () => void }) {
         { to: '/admin/backup', label: 'Backup & Pemulihan Data', icon: Database },
         { to: '/admin/approvals', label: 'Persetujuan Transaksi', icon: CheckSquare },
         { to: '/admin/audit', label: 'Jejak Audit Sistem', icon: ShieldAlert },
-        { to: '/admin/settings', label: 'Pengaturan BUMDesa', icon: Settings }
+        { to: '/admin/settings', label: 'Pengaturan BUMDesa', icon: Settings },
+        { to: '/pengaturan/ganti-password', label: 'Ganti Password', icon: KeyRound }
       ]
     }
   ];
@@ -109,7 +121,7 @@ export function Sidebar({ onClose }: { onClose?: () => void }) {
             <span className="w-2.5 h-2.5 rounded-full bg-emerald-500"></span>
             SIM BUMDesa
           </h2>
-          <p className="text-[11px] text-slate-400">PWA Hybrid • Desa Sukamaju</p>
+          <p className="text-[11px] text-slate-400">PWA Hybrid{villageName ? ` • Desa ${villageName}` : ''}</p>
         </div>
         {onClose && (
           <button
