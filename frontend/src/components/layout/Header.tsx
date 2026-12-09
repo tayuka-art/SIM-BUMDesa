@@ -1,8 +1,10 @@
 import React, { useState, useEffect } from 'react';
+import { Link } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
 import { useOfflineSync } from '../../context/OfflineSyncContext';
 import { useTheme } from '../../context/ThemeContext';
 import { api } from '../../services/api';
+import { PageHelpButton } from '../common/InfoButton';
 import { 
   Building2, 
   Wifi, 
@@ -16,7 +18,8 @@ import {
   Sparkles,
   Sun,
   Moon,
-  Palette
+  Palette,
+  KeyRound
 } from 'lucide-react';
 
 export function Header({ onMenuClick }: { onMenuClick: () => void }) {
@@ -88,8 +91,11 @@ export function Header({ onMenuClick }: { onMenuClick: () => void }) {
           </div>
         </div>
 
-        {/* Right: Theme Palette, Light/Dark, Online status, Persona switcher */}
+        {/* Right: Page help, Theme Palette, Light/Dark, Online status, Persona switcher */}
         <div className="flex items-center gap-2 sm:gap-3">
+          {/* Tombol "i" panduan halaman (v1.4.4) */}
+          <PageHelpButton />
+
           {/* Theme Palette Switcher */}
           <div className="relative">
             <button
@@ -209,6 +215,14 @@ export function Header({ onMenuClick }: { onMenuClick: () => void }) {
                   })}
                 </div>
                 <div className="mt-2 pt-2 border-t border-slate-100 dark:border-slate-700">
+                  <Link
+                    to="/pengaturan/ganti-password"
+                    onClick={() => setShowPersonaMenu(false)}
+                    className="w-full flex items-center gap-2 px-3 py-2 rounded-xl text-xs text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700/60 font-medium transition-colors"
+                  >
+                    <KeyRound className="w-4 h-4" />
+                    <span>Ganti Password</span>
+                  </Link>
                   <button
                     onClick={logout}
                     className="w-full flex items-center gap-2 px-3 py-2 rounded-xl text-xs text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/40 font-medium transition-colors"
