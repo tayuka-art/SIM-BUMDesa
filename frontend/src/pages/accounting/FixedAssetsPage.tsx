@@ -1,5 +1,6 @@
 import React, { useEffect, useState, useMemo } from 'react';
 import { api } from '../../services/api';
+import { InfoButton } from '../../components/common/InfoButton';
 import { FixedAsset, AssetDepreciation, BusinessUnit, ChartOfAccount } from '../../types';
 import { formatRupiah, formatTanggal } from '../../utils/formatters';
 import { useAuth } from '../../context/AuthContext';
@@ -755,7 +756,7 @@ export function FixedAssetsPage() {
                   <Package className="w-4 h-4" />
                 </div>
                 <div>
-                  <h3 className="font-bold text-slate-900 text-sm">Tambah Aset Tetap &amp; Posting Jurnal</h3>
+                  <div className="flex items-center gap-2"><h3 className="font-bold text-slate-900 text-sm">Tambah Aset Tetap &amp; Posting Jurnal</h3><InfoButton helpKey="form-aset" /></div>
                   <p className="text-[11px] text-slate-500">Otomatis tersambung ke Jurnal Umum, Buku Besar, Neraca &amp; CALK-05</p>
                 </div>
               </div>
