@@ -303,6 +303,7 @@ export interface JournalEntry {
   totalDebit: number;
   totalCredit: number;
   isBalanced: boolean;
+  attachmentCount?: number;
   lines: JournalLine[];
 }
 
