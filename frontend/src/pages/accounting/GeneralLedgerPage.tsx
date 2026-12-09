@@ -1,7 +1,7 @@
 import React, { useEffect, useState, useMemo } from 'react';
 import { api } from '../../services/api';
 import { ChartOfAccount, BusinessUnit } from '../../types';
-import { formatRupiah, formatTanggal } from '../../utils/formatters';
+import { formatRupiah, formatNumber, formatTanggal } from '../../utils/formatters';
 import {
   FileText,
   Search,
@@ -554,14 +554,14 @@ export function GeneralLedgerPage() {
             </p>
           </div>
         ) : (
-          <div className="space-y-6">
+          <div className="print-ledger-list space-y-6">
             {filteredLedger.map((item) => (
               <div
                 key={item.account.id}
-                className="rounded-2xl border border-slate-300 print:border-slate-800 overflow-hidden print-avoid-break shadow-2xs"
+                className="ledger-card rounded-2xl border border-slate-300 overflow-hidden shadow-2xs"
               >
                 {/* Account Ledger Header */}
-                <div className="p-3.5 bg-slate-100 print:bg-slate-50 border-b border-slate-300 print:border-slate-800 flex flex-wrap items-center justify-between gap-3 text-xs">
+                <div className="ledger-card-head p-3.5 bg-slate-100 border-b border-slate-300 flex flex-wrap items-center justify-between gap-3 text-xs">
                   <div className="flex items-center gap-2.5">
                     <span className="font-mono font-bold text-slate-900 text-sm bg-white px-2 py-0.5 rounded border border-slate-300">
                       {item.account.account_code}
@@ -591,7 +591,15 @@ export function GeneralLedgerPage() {
 
                 {/* Table Lines */}
                 <div className="overflow-x-auto">
-                  <table className="w-full text-xs text-left">
+                  <table className="ledger-table table-fixed w-full text-xs text-left">
+                    <colgroup>
+                      <col style={{ width: '11%' }} />
+                      <col style={{ width: '17%' }} />
+                      <col style={{ width: '34%' }} />
+                      <col style={{ width: '12.5%' }} />
+                      <col style={{ width: '12.5%' }} />
+                      <col style={{ width: '13%' }} />
+                    </colgroup>
                     <thead className="bg-slate-50 text-slate-600 font-semibold border-b border-slate-200 text-[10px] uppercase">
                       <tr>
                         <th className="py-2 px-3">Tanggal</th>
@@ -610,13 +618,13 @@ export function GeneralLedgerPage() {
                             {formatTanggal(startDate)}
                           </td>
                           <td className="py-2 px-3 font-mono text-slate-400 whitespace-nowrap">-</td>
-                          <td className="py-2 px-3 font-semibold text-blue-900 italic">
+                          <td className="py-2 px-3 font-semibold text-blue-900 italic whitespace-nowrap">
                             Saldo Awal Periode ({periodText.split('(')[0].trim()})
                           </td>
                           <td className="py-2 px-3 text-right font-mono text-slate-400">-</td>
                           <td className="py-2 px-3 text-right font-mono text-slate-400">-</td>
                           <td className="py-2 px-3 text-right font-mono font-bold text-blue-900">
-                            {formatRupiah(item.openingBalance)}
+                            {formatNumber(item.openingBalance)}
                           </td>
                         </tr>
                       )}
@@ -635,7 +643,7 @@ export function GeneralLedgerPage() {
                               {formatTanggal(l.journalDate)}
                             </td>
                             <td className="py-2 px-3 font-mono font-semibold text-slate-900 whitespace-nowrap">
-                              <div className="flex items-center gap-1.5">
+                              <div className="flex flex-wrap items-center gap-1.5">
                                 <span>{l.journalNumber}</span>
                                 {l.journalStatus === 'reversed' && (
                                   <span className="px-1.5 py-0.5 rounded bg-amber-50 text-amber-700 border border-amber-200 font-sans text-[9px] font-bold">
@@ -653,13 +661,13 @@ export function GeneralLedgerPage() {
                               {l.description || l.journalDescription}
                             </td>
                             <td className="py-2 px-3 text-right font-mono text-slate-900">
-                              {l.debit > 0 ? formatRupiah(l.debit) : '-'}
+                              {l.debit > 0 ? formatNumber(l.debit) : '-'}
                             </td>
                             <td className="py-2 px-3 text-right font-mono text-slate-900">
-                              {l.credit > 0 ? formatRupiah(l.credit) : '-'}
+                              {l.credit > 0 ? formatNumber(l.credit) : '-'}
                             </td>
                             <td className="py-2 px-3 text-right font-mono font-bold text-slate-950">
-                              {formatRupiah(l.runningBalance)}
+                              {formatNumber(l.runningBalance)}
                             </td>
                           </tr>
                         ))
@@ -671,13 +679,13 @@ export function GeneralLedgerPage() {
                           Total Mutasi Periode Ini:
                         </td>
                         <td className="py-2.5 px-3 text-right text-emerald-700 font-mono">
-                          {formatRupiah(item.totalDebit)}
+                          {formatNumber(item.totalDebit)}
                         </td>
                         <td className="py-2.5 px-3 text-right text-amber-700 font-mono">
-                          {formatRupiah(item.totalCredit)}
+                          {formatNumber(item.totalCredit)}
                         </td>
                         <td className="py-2.5 px-3 text-right text-blue-900 font-mono font-black">
-                          {formatRupiah(item.endingBalance)}
+                          {formatNumber(item.endingBalance)}
                         </td>
                       </tr>
                     </tfoot>
